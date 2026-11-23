@@ -1901,7 +1901,8 @@ export default function Settings() {
                 <div>
                   Code added here is placed on <b>every page</b> of the website, for things like search-console verification,
                   ad and analytics pixels or a chat widget. Only paste code from a source you trust: it runs on the live site.
-                  Google Tag Manager, Google Analytics and the Meta Pixel are already installed, so don&apos;t add them again.
+                  This is where the website&apos;s Google Tag Manager, Analytics, Google Ads and Meta Pixel tags live: deleting
+                  them here stops that tracking, and pasting the same tag twice counts every visit twice.
                   Changes appear on the website within about a minute of <b>Save Settings</b>. For one page only, use
                   <b> Pages → Edit → Head Code</b>.
                 </div>

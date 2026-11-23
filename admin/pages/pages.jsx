@@ -323,8 +323,8 @@ function PageModal({ page, onClose, onSave, saving }) {
                     placeholder={'<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "WebPage",\n  "name": "…"\n}\n</script>'}
                     className={CODE} />
                   <p className="text-xs text-gray-400 mt-1.5">
-                    Only paste code from a source you trust: it runs on the live site. Google Tag Manager, Google Analytics and
-                    the Meta Pixel are already on every page, so don&apos;t add them again.
+                    Only paste code from a source you trust: it runs on the live site. Tags every page needs (Tag Manager,
+                    Analytics, Google Ads, Meta Pixel) are in Settings → Custom Code, so don&apos;t repeat them here.
                   </p>
                 </div>
               </>
