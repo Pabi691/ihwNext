@@ -75,6 +75,73 @@ export async function backendFetchJson(
 }
 
 /**
+ * Like backendFetchJson, but never throws on an HTTP error status: returns the
+ * status and the parsed body (null when it is not JSON), so callers can retry
+ * or fall through. Network failures and timeouts still reject.
+ */
+export async function backendRequestJson(
+  path: string,
+  extraHeaders: Record<string, string> = {},
+  timeoutMs = 10000
+): Promise<{ status: number; data: any }> {
+  const url = `${backendOrigin()}${path.startsWith("/") ? path : `/${path}`}`;
+  const resolveIp = (process.env.API_BACKEND_RESOLVE || "").trim();
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "User-Agent": BROWSER_UA,
+    ...extraHeaders,
+  };
+  const parse = (raw: string) => {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
+
+  if (!resolveIp) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { headers, cache: "no-store", signal: controller.signal } as any);
+      return { status: res.status, data: parse(await res.text()) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const u = new URL(url);
+  const isHttps = u.protocol === "https:";
+  const hostName = (process.env.API_BACKEND_HOST || u.hostname).trim();
+  const reqFn = isHttps ? httpsRequest : httpRequest;
+  const port = Number(u.port) || (isHttps ? 443 : 80);
+
+  return new Promise((resolve, reject) => {
+    const r = reqFn(
+      {
+        host: resolveIp,
+        port,
+        method: "GET",
+        path: u.pathname + u.search,
+        headers: { ...headers, host: hostName, "accept-encoding": "identity" },
+        servername: isHttps ? hostName : undefined,
+        timeout: timeoutMs,
+      },
+      (resp) => {
+        const chunks: Buffer[] = [];
+        resp.on("data", (c: Buffer) => chunks.push(c));
+        resp.on("end", () =>
+          resolve({ status: resp.statusCode || 0, data: parse(Buffer.concat(chunks).toString("utf8")) })
+        );
+      }
+    );
+    r.on("error", reject);
+    r.on("timeout", () => r.destroy(new Error("backend request timed out")));
+    r.end();
+  });
+}
+
+/**
  * Fetch binary content (an image) from one of our own hosts.
  *
  * cdn./server./www.indianhairworld.com all live on the same Hostinger box behind

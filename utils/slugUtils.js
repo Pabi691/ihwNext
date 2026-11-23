@@ -67,7 +67,12 @@ export const getSeoSlugCandidatesFromPath = (pathname) => {
     const fullRoute = `/${parts.join("/")}`;
     const endpointSlug = parts[parts.length - 1];
     const aliasCandidates = STATIC_ROUTE_SEO_CANDIDATES[fullRoute] || [];
-    const candidates = [endpointSlug, ...aliasCandidates];
+    // A page built into the site at a nested address (e.g. /branch/sodepur) can
+    // get its SEO from a CRM page whose address is that full path
+    // ("branch/sodepur"). That is checked first; the older short slug after it.
+    const fullPathCandidate =
+        parts.length > 1 && STATIC_ROUTE_SEO_CANDIDATES[fullRoute] ? parts.join("/") : "";
+    const candidates = [fullPathCandidate, endpointSlug, ...aliasCandidates];
 
     return [...new Set(candidates.filter(Boolean))];
 };

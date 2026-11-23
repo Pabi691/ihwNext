@@ -8,9 +8,42 @@ type CachedSeo = {
 
 const seoCache = new Map<string, CachedSeo>();
 const SEO_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEO_RETRY_TTL_MS = 30 * 1000;
 
 const toRecord = (value: unknown): Record<string, unknown> =>
     value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+type JsonResult = { ok: boolean; status: number; data: any };
+
+// GET a backend API path (e.g. "/api/v1/get_slug_data/about").
+//
+// On the server this goes through utils/backendFetch, the same route as the
+// sitemap and blog list: it honours API_BACKEND_RESOLVE and connects to the
+// backend on the same machine. A plain fetch() from the production server to
+// server.indianhairworld.com is refused by the CDN edge, which left every
+// server-rendered page without its title, description and head code.
+// In the browser it goes through the site's own /api proxy (ENV.API_URL).
+async function requestBackendJson(pathAndQuery: string, headers: Record<string, string>): Promise<JsonResult> {
+    if (typeof window === "undefined") {
+        const { backendRequestJson } = await import("./backendFetch");
+        const r = await backendRequestJson(pathAndQuery, headers);
+        return { ok: r.status >= 200 && r.status < 300, status: r.status, data: r.data };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+        const res = await fetch(`${ENV.API_URL}${pathAndQuery}`, { headers, signal: controller.signal });
+        let data: any = null;
+        try {
+            data = await res.json();
+        } catch {
+            data = null;
+        }
+        return { ok: res.ok, status: res.status, data };
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 export async function fetchPageSeo(
     path: string,
@@ -53,80 +86,35 @@ export async function fetchPageSeo(
     // being unreachable, where callers must not turn a real page into a 404.
     let slugLookupAnswered = false;
 
-    const baseHeaders: HeadersInit = {
+    const baseHeaders: Record<string, string> = {
         "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         Accept: "application/json",
     };
+    const authHeaders: Record<string, string> = token
+        ? { ...baseHeaders, Authorization: `Bearer ${token}` }
+        : baseHeaders;
 
-    const fetchJsonWithFallback = async (url: string) => {
-        const withAuthHeaders: HeadersInit = token
-            ? { ...baseHeaders, Authorization: `Bearer ${token}` }
-            : baseHeaders;
-
-        let res = await fetch(url, { headers: withAuthHeaders });
-        if (!res.ok && token && (res.status === 401 || res.status === 403)) {
-            res = await fetch(url, { headers: baseHeaders });
+    // GET an API path; retry without the token only on 401/403 (auth
+    // rejection), not on 5xx.
+    const getJsonWithAuthFallback = async (pathAndQuery: string) => {
+        let r = await requestBackendJson(pathAndQuery, authHeaders);
+        if (!r.ok && token && (r.status === 401 || r.status === 403)) {
+            r = await requestBackendJson(pathAndQuery, baseHeaders);
         }
-        if (!res.ok) return null;
-        try {
-            return await res.json();
-        } catch {
-            return null;
-        }
+        return r;
     };
 
     if (apiUrl) {
         try {
-            if (isContactSeoDebug) {
-                console.log(`[SEO-DEBUG][contact-us] fetch start | path=${path} | slug=${primarySlug} | api=${apiUrl}`);
-            }
-            const fetchSeo = async (candidateSlug: string, withAuth: boolean) => {
-                const headers: HeadersInit = { ...baseHeaders };
-                if (withAuth && token) {
-                    (headers as Record<string, string>).Authorization = `Bearer ${token}`;
-                }
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 10000);
-                const response = await fetch(`${apiUrl}/api/v1/get_slug_data/${candidateSlug}`, {
-                    headers,
-                    signal: controller.signal,
-                });
-                clearTimeout(timeoutId);
-                return response;
-            };
-
             for (const candidateSlug of activeSlugs) {
-                let res = await fetchSeo(candidateSlug, true);
-                // Only retry without auth on 401/403 (auth rejection), not on 500 (server error).
-                if (!res.ok && token && (res.status === 401 || res.status === 403)) {
-                    res = await fetchSeo(candidateSlug, false);
-                }
-                if (isContactSeoDebug) {
-                    console.log(
-                        `[SEO-DEBUG][contact-us] api status=${res.status} ok=${res.ok} url=${apiUrl}/api/v1/get_slug_data/${candidateSlug}`
-                    );
-                }
+                const r = await getJsonWithAuthFallback(`/api/v1/get_slug_data/${candidateSlug}`);
+                if (!r.ok) continue;
 
-                if (!res.ok) {
-                    continue;
-                }
-
-                let data: unknown = null;
-                try {
-                    data = await res.json();
-                } catch {
-                    data = null;
-                }
-                const typedData = (data && typeof data === "object" ? data : null) as
+                const typedData = (r.data && typeof r.data === "object" ? r.data : null) as
                     | { pageData?: unknown; product_details?: unknown; category_data?: unknown }
                     | null;
                 if (typedData) slugLookupAnswered = true;
-                if (isContactSeoDebug) {
-                    console.log(
-                        `[SEO-DEBUG][contact-us] api data keys=${Object.keys(typedData || {}).join(",")} pageData=${Boolean(typedData?.pageData)} product_details=${Boolean(typedData?.product_details)} category_data=${Boolean(typedData?.category_data)}`
-                    );
-                }
                 if (typedData?.pageData || typedData?.product_details || typedData?.category_data) {
                     apiData = typedData;
                     break;
@@ -135,10 +123,12 @@ export async function fetchPageSeo(
 
             // Fallback: resolve from category/product listing APIs when get_slug_data is unavailable.
             if (!apiData) {
-                const [categoryJson, productJson] = await Promise.all([
-                    fetchJsonWithFallback(`${apiUrl}/api/v1/categories`),
-                    fetchJsonWithFallback(`${apiUrl}/api/v1/get_active_products`),
+                const [categoryRes, productRes] = await Promise.all([
+                    getJsonWithAuthFallback(`/api/v1/categories`),
+                    getJsonWithAuthFallback(`/api/v1/get_active_products`),
                 ]);
+                const categoryJson = categoryRes.ok ? categoryRes.data : null;
+                const productJson = productRes.ok ? productRes.data : null;
 
                 const categorySource =
                     categoryJson?.category_list ??
@@ -194,10 +184,12 @@ export async function fetchPageSeo(
         );
     }
     // Cache even when apiData is null so repeated SSR renders of utility pages
-    // (login, register, etc.) don't hit the backend on every request.
+    // (login, register, etc.) don't hit the backend on every request. When the
+    // backend could not be reached at all, keep that only briefly so a short
+    // outage doesn't leave pages without their SEO for five minutes.
     seoCache.set(cacheKey, {
         value: { ...seo, productData, slugLookupAnswered },
-        expiresAt: Date.now() + SEO_CACHE_TTL_MS,
+        expiresAt: Date.now() + (apiData || slugLookupAnswered ? SEO_CACHE_TTL_MS : SEO_RETRY_TTL_MS),
     });
 
     return {

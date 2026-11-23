@@ -133,7 +133,8 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
         return { notFound: true };
     }
     const pathname = `/branch/${branch}`;
-    const seo = await fetchPageSeo(pathname, [branch]);
+    // "branch/sodepur" (a CRM page at this exact address) first, then the older "sodepur".
+    const seo = await fetchPageSeo(pathname, [`branch/${branch}`, branch]);
 
     // Same as the homepage: resolve the active festival theme server-side so
     // _app's FestivalThemeProvider ships the palette in the SSR HTML, with no

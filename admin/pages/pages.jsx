@@ -21,6 +21,9 @@ function slugify(str) {
   return str.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+// Same rule as the backend (PageController::SLUG_PATTERN): "about", "branch/sodepur".
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+
 const clean = (v) => (v == null || v === "null" ? "" : String(v));
 
 // The page's SEO record (ecom_seo_metadata, entity_type "page"), as edited here.
@@ -86,25 +89,40 @@ function PageModal({ page, onClose, onSave, saving }) {
   const [form, setForm] = useState({
     id: page?.id || null,
     title: page?.title || "",
+    slug: page?.slug || "",
     content: page?.content || "",
   });
+  // A new page's address follows its title until the address is typed in.
+  const [slugTouched, setSlugTouched] = useState(!!page);
   const [initialSeo] = useState(() => seoFromPage(page));
   const [seo, setSeo] = useState(initialSeo);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setSeoField = (k, v) => setSeo((s) => ({ ...s, [k]: v }));
 
-  const slug = page ? page.slug : slugify(form.title);
-  const titleChanged = !!page && form.title.trim() !== (page.title || "").trim();
+  const handleTitleChange = (value) => {
+    setForm((f) => ({ ...f, title: value, slug: slugTouched ? f.slug : slugify(value) }));
+  };
+  const handleSlugChange = (value) => {
+    setSlugTouched(true);
+    // Lowercase, no spaces; slashes allowed for nested addresses like branch/sodepur.
+    set("slug", value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9\-/]/g, "").replace(/^\/+/, ""));
+  };
+
+  const slug = form.slug.replace(/\/+$/, "");
+  const slugChanged = !!page && slug !== (page.slug || "");
   const url = `${SITE_URL}${pagePath(slug)}`;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     if (!form.title.trim()) { setTab("content"); return setError("Title is required."); }
-    if (!form.content.trim()) { setTab("content"); return setError("Content is required."); }
+    if (!slug || !SLUG_PATTERN.test(slug)) {
+      setTab("content");
+      return setError("Address may only use lowercase letters, numbers, hyphens and single slashes, e.g. branch/sodepur.");
+    }
     const seoDirty = JSON.stringify(seo) !== JSON.stringify(initialSeo);
-    const message = await onSave({ page: form, seo: seoForSave(seo), seoDirty });
+    const message = await onSave({ page: { ...form, slug }, seo: seoForSave(seo), seoDirty });
     if (message) setError(message);
   };
 
@@ -144,29 +162,39 @@ function PageModal({ page, onClose, onSave, saving }) {
               <>
                 <div>
                   <label className={L}>Title *</label>
-                  <input value={form.title} onChange={(e) => set("title", e.target.value)}
+                  <input value={form.title} onChange={(e) => handleTitleChange(e.target.value)}
                     placeholder="Page title..." className={I} />
-                  {titleChanged && (
+                </div>
+                <div>
+                  <label htmlFor="page-address" className={L}>Address *</label>
+                  <div className="flex items-stretch rounded-xl border border-gray-200 focus-within:border-[#04A9FF] transition-colors overflow-hidden">
+                    <span className="flex items-center pl-4 pr-1 text-sm font-mono text-gray-400 bg-gray-50 select-none">
+                      indianhairworld.com/
+                    </span>
+                    <input id="page-address" value={form.slug} onChange={(e) => handleSlugChange(e.target.value)}
+                      placeholder="about  or  branch/sodepur" spellCheck={false}
+                      className="flex-1 min-w-0 px-2 py-2.5 text-sm font-mono outline-none" />
+                  </div>
+                  {slugChanged ? (
                     <p className="flex items-start gap-1.5 text-xs text-amber-700 mt-1.5">
                       <FiAlertCircle size={13} className="mt-px flex-shrink-0" />
-                      Changing the title also changes this page&apos;s address. Links to {pagePath(page.slug)} may stop working.
+                      Changing the address moves this page. Links to {pagePath(page.slug)} will stop working.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-400 mt-1">
+                      Use the address of a page that is already on the website (for example <span className="font-mono">branch/sodepur</span>)
+                      to manage its SEO and head code here.
                     </p>
                   )}
                 </div>
                 <div>
-                  <label className={L}>Address</label>
-                  <p className="w-full border border-gray-100 bg-gray-50 rounded-xl px-4 py-2.5 text-sm font-mono text-gray-600 truncate">
-                    {pagePath(slug)}
-                  </p>
-                  <p className="text-xs text-gray-400 mt-1">
-                    {page ? "Set by the server from the title." : "The server creates this from the title when you save."}
-                  </p>
-                </div>
-                <div>
-                  <label className={L}>Content *</label>
+                  <label className={L}>Content</label>
                   <textarea rows={12} value={form.content} onChange={(e) => set("content", e.target.value)}
                     placeholder="Page content (HTML supported)..."
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#04A9FF] transition-colors resize-none font-mono" />
+                  <p className="text-xs text-gray-400 mt-1">
+                    Leave empty for pages that are built into the website, such as the branch pages: only their SEO and head code are used.
+                  </p>
                 </div>
               </>
             )}
@@ -367,7 +395,7 @@ export default function Pages() {
     setSaving(true);
     try {
       let id = page.id;
-      const payload = { title: page.title.trim(), content: page.content };
+      const payload = { title: page.title.trim(), slug: page.slug, content: page.content };
       try {
         const res = id
           ? await api("post", `/update_page/${id}`, payload)
