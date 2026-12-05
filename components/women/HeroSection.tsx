@@ -13,6 +13,7 @@ export default function HeroSection() {
         muted
         loop
         playsInline
+        poster="/videos/posters/banner.jpg"
         aria-label="Women's hair topper and wig transformation video"
         className="absolute inset-0 w-full h-full object-cover"
       >

@@ -21,6 +21,7 @@ export const AdminProvider = ({ children }) => {
   const [adminUser, setAdminUser]   = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [newLeadsCount, setNewLeadsCount] = useState(0);
+  const [newAppointmentsCount, setNewAppointmentsCount] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem("ihw_admin_token");
@@ -94,8 +95,24 @@ export const AdminProvider = ({ children }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adminToken]);
 
+  // New appointment requests from the mobile app (sidebar badge). Polled so a
+  // booking made while the CRM is open shows up within a minute.
+  const refreshAppointmentsCount = useCallback(async () => {
+    try {
+      const res = await api("get", "/appointments_summary");
+      setNewAppointmentsCount(Number(res.data?.counts?.new) || 0);
+    } catch {}
+  }, [api]);
+
+  useEffect(() => {
+    if (!adminToken) return;
+    refreshAppointmentsCount();
+    const timer = setInterval(refreshAppointmentsCount, 60000);
+    return () => clearInterval(timer);
+  }, [adminToken, refreshAppointmentsCount]);
+
   return (
-    <AdminContext.Provider value={{ adminToken, adminUser, authLoading, login, logout, api, newLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers }}>
+    <AdminContext.Provider value={{ adminToken, adminUser, authLoading, login, logout, api, newLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers, newAppointmentsCount, refreshAppointmentsCount }}>
       {children}
     </AdminContext.Provider>
   );

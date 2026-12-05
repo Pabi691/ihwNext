@@ -8,11 +8,12 @@ import {
   FiX, FiTruck, FiRotateCcw, FiAward, FiDroplet, FiMaximize2,
   FiFileText, FiChevronDown, FiChevronUp, FiPlus, FiBox, FiNavigation,
   FiMapPin, FiCreditCard, FiSettings, FiAlertCircle, FiCheckCircle, FiBarChart2,
-  FiImage, FiFolder,
+  FiImage, FiFolder, FiCalendar, FiSmartphone,
 } from "react-icons/fi";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: FiGrid, exact: true },
+  { href: "/appointments", label: "Appointments", icon: FiCalendar },
   {
     label: "Orders", icon: FiShoppingBag,
     children: [
@@ -51,6 +52,7 @@ const NAV = [
   { href: "/media",     label: "Media",     icon: FiFolder },
   { href: "/pages",     label: "Pages",     icon: FiFileText },
   { href: "/transformations", label: "Transformations", icon: FiImage },
+  { href: "/mobile-app", label: "Mobile App", icon: FiSmartphone },
   { href: "/settings",  label: "Settings",  icon: FiSettings },
 ];
 
@@ -102,7 +104,7 @@ function NavGroup({ item, onClose }) {
 export default function AdminLayout({ children, title = "Dashboard" }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
-  const { adminUser, logout, newLeadsCount } = useAdmin();
+  const { adminUser, logout, newLeadsCount, newAppointmentsCount } = useAdmin();
 
   const isActive = ({ href, exact }) =>
     exact ? router.pathname === href : router.pathname.startsWith(href);
@@ -158,6 +160,11 @@ export default function AdminLayout({ children, title = "Dashboard" }) {
                 {item.href === "/customers" && newLeadsCount > 0 && (
                   <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${active ? "bg-white text-[#04A9FF]" : "bg-blue-500 text-white"}`}>
                     {newLeadsCount > 99 ? "99+" : newLeadsCount}
+                  </span>
+                )}
+                {item.href === "/appointments" && newAppointmentsCount > 0 && (
+                  <span title="New requests to confirm" className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${active ? "bg-white text-[#04A9FF]" : "bg-amber-400 text-slate-900"}`}>
+                    {newAppointmentsCount > 99 ? "99+" : newAppointmentsCount}
                   </span>
                 )}
                 {active && <FiChevronRight size={13} className="opacity-60" />}

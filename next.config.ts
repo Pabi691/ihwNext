@@ -25,6 +25,21 @@ const nextConfig: NextConfig = {
     ];
   },
 
+  async headers() {
+    return [
+      {
+        // Returning visitors reuse the videos they already downloaded instead
+        // of fetching them again (Next's default for public files is
+        // max-age=0). A replaced video with the same name can stay cached for
+        // up to 7 days, so give a changed video a new file name.
+        source: "/videos/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" },
+        ],
+      },
+    ];
+  },
+
   async redirects() {
     return [
       {

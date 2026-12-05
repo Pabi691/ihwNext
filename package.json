@@ -7,7 +7,8 @@
     "build": "next build",
     "build:cpanel": "next build && node scripts/build-cpanel.js",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "videos:optimize": "node scripts/optimize-videos.mjs"
   },
   "overrides": {
     "postcss": "^8.5.23",

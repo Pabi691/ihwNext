@@ -11,6 +11,7 @@ import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/free-mode';
 import { useRouter } from 'next/router';
+import LazyVideo from '@/components/LazyVideo';
 
 export interface ReelItem {
     reelId: string;
@@ -21,7 +22,17 @@ export interface ReelItem {
     price: number;
     salePrice: number;
     videoFile?: string;     // .mp4 URL — when provided, enables autoplay+sound
+    previewFile?: string;   // short clip for the card; defaults to /videos/previews/<name>.mp4
 }
+
+// Cards autoplay a 6-second, 360p, silent preview (public/videos/previews/,
+// made by `npm run videos:optimize`); the full reel only loads in the viewer.
+// The full reels are up to 1m40s long, and every card used to download one.
+const previewOf = (reel: ReelItem) =>
+    reel.previewFile ??
+    (reel.videoFile && /^\/videos\/[^/]+\.mp4$/.test(reel.videoFile)
+        ? reel.videoFile.replace(/^\/videos\//, '/videos/previews/')
+        : reel.videoFile);
 
 interface Props {
     reels: ReelItem[];
@@ -59,9 +70,8 @@ export default function VideoReelsSlider({
         modalVideoRefs.current.forEach(v => v?.pause());
         setActiveIndex(null);
         document.body.style.overflow = '';
-        videoRefs.current.forEach(v => {
-            if (v) { v.muted = true; v.play().catch(() => { }); }
-        });
+        // The cards resume by themselves (LazyVideo, enabled again), and only
+        // the ones on screen.
     };
 
     const navigateReel = (dir: 'prev' | 'next') => {
@@ -80,25 +90,6 @@ export default function VideoReelsSlider({
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [activeIndex]);
-
-    // ── Autoplay visible carousel videos ──
-    useEffect(() => {
-        const observer = new IntersectionObserver(
-            (entries) => {
-                entries.forEach((entry) => {
-                    const video = entry.target as HTMLVideoElement;
-                    if (entry.isIntersecting && activeIndex === null) {
-                        video.play().catch(() => { });
-                    } else {
-                        video.pause();
-                    }
-                });
-            },
-            { threshold: 0.3 }
-        );
-        videoRefs.current.forEach(v => { if (v) observer.observe(v); });
-        return () => observer.disconnect();
     }, [activeIndex]);
 
     const toggleMute = () => {
@@ -237,15 +228,11 @@ export default function VideoReelsSlider({
                                             //     autoPlay muted loop playsInline
                                             //     className="w-full h-full object-cover"
                                             // />
-                                            <video
+                                            <LazyVideo
                                                 ref={el => { videoRefs.current[index] = el; }}
-                                                src={reel.videoFile}
+                                                src={previewOf(reel) as string}
                                                 poster={reel.thumbnail}
-                                                autoPlay
-                                                muted
-                                                loop
-                                                playsInline
-                                                preload="metadata"
+                                                enabled={activeIndex === null}
                                                 className="w-full h-full object-cover"
                                             />
                                         ) : (
@@ -344,12 +331,14 @@ export default function VideoReelsSlider({
                                                 >
                                                     <video
                                                         ref={el => { modalVideoRefs.current[index] = el; }}
-                                                        src={reel.videoFile}
+                                                        // Only the reel being watched and its neighbours load;
+                                                        // the viewer holds every reel as a slide.
+                                                        src={Math.abs(index - activeIndex) <= 1 ? reel.videoFile : undefined}
                                                         poster={reel.thumbnail}
                                                         loop
                                                         playsInline
                                                         muted={isMuted}
-                                                        preload="metadata"
+                                                        preload={index === activeIndex ? 'auto' : 'metadata'}
                                                         className="w-full h-full object-cover"
                                                     />
                                                     {/* <video

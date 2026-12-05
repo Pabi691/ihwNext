@@ -565,6 +565,9 @@ const Checkout = () => {
       currency: "INR",
       name: "Indian Hair World",
       description: "Order Payment",
+      // Ties the payment to this order. The server checks it with Razorpay
+      // before marking the order paid.
+      notes: { ihw_order_id: String(orderId) },
 
       handler: async function (response) {
         if (!response.razorpay_payment_id) {

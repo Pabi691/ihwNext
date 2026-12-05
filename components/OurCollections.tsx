@@ -1,6 +1,10 @@
 import React from "react";
 import Link from "next/link";
 import { FiArrowRight } from "react-icons/fi";
+import LazyVideo from "@/components/LazyVideo";
+
+// Still frame shown until the clip loads (made by `npm run videos:optimize`).
+const posterFor = (src: string) => encodeURI(src.replace(/\/([^/]+)\.mp4$/, "/posters/$1.jpg"));
 
 type CollectionVideo = {
   name: string;
@@ -73,13 +77,10 @@ const OurCollections = ({
                       className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                     />
                   ) : (
-                    <video
+                    <LazyVideo
                       src={encodeURI(item.src as string)}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                      preload="metadata"
+                      poster={posterFor(item.src as string)}
+                      aria-hidden="true"
                       className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                     />
                   )}
@@ -144,13 +145,10 @@ const OurCollections = ({
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 ) : (
-                  <video
+                  <LazyVideo
                     src={encodeURI(item.src as string)}
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                    preload="metadata"
+                    poster={posterFor(item.src as string)}
+                    aria-hidden="true"
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 )}

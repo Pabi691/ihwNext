@@ -4,12 +4,15 @@ import { useRouter } from "next/router";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
+import { statusInfo } from "@/components/mobileApp";
 import {
   FiShoppingBag,
   FiPackage,
   FiUsers,
   FiGift,
   FiTrendingUp,
+  FiCalendar,
+  FiPhone,
 } from "react-icons/fi";
 
 const STATUS_STYLES = {
@@ -68,6 +71,69 @@ function StatCard({ icon: Icon, label, value, color, href, loading }) {
         )}
       </div>
     </button>
+  );
+}
+
+// Today's visits booked in the mobile app (hidden for accounts without access).
+function TodayVisits() {
+  const { api } = useAdmin();
+  const router = useRouter();
+  const [state, setState] = useState({ loading: true, list: [], counts: null, hidden: false });
+
+  useEffect(() => {
+    let alive = true;
+    api("get", "/appointments?view=today&per_page=8")
+      .then((res) => alive && setState({ loading: false, list: res.data?.appointments || [], counts: res.data?.counts || null, hidden: false }))
+      .catch(() => alive && setState({ loading: false, list: [], counts: null, hidden: true }));
+    return () => { alive = false; };
+  }, [api]);
+
+  if (state.hidden) return null;
+  const open = state.list.filter((a) => a.status === "new" || a.status === "confirmed");
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-6">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center gap-2">
+          <FiCalendar size={17} className="text-[#04A9FF]" />
+          <h2 className="text-gray-800 font-bold text-sm">Today's visits</h2>
+          {state.counts?.new > 0 && (
+            <span className="ml-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+              {state.counts.new} to confirm
+            </span>
+          )}
+        </div>
+        <button onClick={() => router.push("/appointments")} className="text-[#04A9FF] text-sm font-semibold hover:underline">
+          All appointments →
+        </button>
+      </div>
+      {state.loading ? (
+        <div className="p-5 grid sm:grid-cols-2 gap-3">
+          {[...Array(2)].map((_, i) => <div key={i} className="h-14 bg-gray-50 rounded-xl animate-pulse" />)}
+        </div>
+      ) : open.length === 0 ? (
+        <p className="px-6 py-6 text-gray-400 text-sm">No app bookings for today yet.</p>
+      ) : (
+        <ul className="grid sm:grid-cols-2 gap-px bg-gray-100">
+          {open.map((a) => {
+            const s = statusInfo(a.status);
+            return (
+              <li key={a.id} className="bg-white px-5 py-3.5 flex items-center gap-3">
+                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${s.dot}`} title={s.label} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-gray-800 text-sm font-semibold truncate">{a.customer_name}</p>
+                  <p className="text-gray-500 text-xs truncate">{a.service_name} · {a.branch_name}</p>
+                </div>
+                <a href={`tel:+91${a.phone}`} title="Call"
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:text-emerald-600 hover:border-emerald-400">
+                  <FiPhone size={14} />
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -156,6 +222,8 @@ export default function Dashboard() {
           loading={loading}
         />
       </div>
+
+      <TodayVisits />
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">

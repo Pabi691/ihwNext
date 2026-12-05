@@ -13,6 +13,7 @@ export default function HeroSection() {
         muted
         loop
         playsInline
+        poster="/videos/posters/men.jpg"
         aria-label="Men's hair patch and wig transformation video"
         className="absolute inset-0 w-full h-full object-cover"
       >

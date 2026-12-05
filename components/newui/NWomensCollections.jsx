@@ -1,6 +1,10 @@
 import React from "react";
 import Link from "next/link";
 import { FaArrowRight, FaPlay } from "react-icons/fa6";
+import LazyVideo from "@/components/LazyVideo";
+
+// Still frame shown until the clip loads (made by `npm run videos:optimize`).
+const posterFor = (src) => encodeURI(src.replace(/\/([^/]+)\.mp4$/, "/posters/$1.jpg"));
 
 // Same source as the default theme's <OurCollections /> — real video files.
 const collections = [
@@ -16,14 +20,11 @@ const collections = [
 function CollectionCard({ item }) {
   return (
     <Link href={item.link} className="group relative block rounded-2xl overflow-hidden aspect-[3/4] bg-gray-900 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1">
-      <video
+      <LazyVideo
         src={encodeURI(item.src)}
+        poster={posterFor(item.src)}
+        aria-hidden="true"
         className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-        autoPlay
-        loop
-        muted
-        playsInline
-        preload="metadata"
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
       <div className="absolute bottom-0 inset-x-0 p-4 flex items-end justify-between">
