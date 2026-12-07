@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Head from "next/head";
 import axios from "axios";
 import { useRouter } from "next/router";
@@ -515,77 +515,122 @@ function CustomerPanel({ customerId, onClose, api }) {
 
 export default function Customers() {
   const { ready } = useAuthGuard();
-  const { api, setNewLeadsCountFromCustomers } = useAdmin();
+  const { api, setNewLeadsCount, setNewLeadsCountFromCustomers } = useAdmin();
   const router = useRouter();
-  const [customers, setCustomers] = useState([]);
+  const [customers, setCustomers] = useState([]); // only the page on screen
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
+  const [query, setQuery] = useState(""); // the search, once typing pauses
   const [page, setPage] = useState(1);
   const [toggling, setToggling] = useState(null);
   const [updatingLead, setUpdatingLead] = useState(null);
   const [viewId, setViewId] = useState(null);
-  const [cartCounts, setCartCounts] = useState({});
+  const requestRef = useRef(0);
+  // Only used with an older backend that ignores ?page and sends every lead.
+  const legacyRef = useRef(null);
+
+  // Search on the server once typing pauses, starting again from page 1.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Load the page being opened, and nothing else.
+  const loadPage = useCallback(async () => {
+    const id = ++requestRef.current;
+    const current = () => id === requestRef.current;
+    setLoading(true);
+    setLoadError("");
+    try {
+      if (!legacyRef.current) {
+        const params = new URLSearchParams({ page: String(page), per_page: String(PER_PAGE) });
+        if (query) params.set("q", query);
+        const res = await api("get", `/get_all_customers?${params}`);
+        if (!current()) return;
+        const data = res.data || {};
+        if (data.pagination) {
+          setCustomers(Array.isArray(data.customers) ? data.customers : []);
+          setTotal(Number(data.pagination.total) || 0);
+          const served = Number(data.pagination.current_page);
+          if (served && served !== page) setPage(served);
+          if (typeof data.new_leads === "number") setNewLeadsCount(data.new_leads);
+          setLoading(false);
+          return;
+        }
+        legacyRef.current = Array.isArray(data.customers) ? data.customers : [];
+        setNewLeadsCountFromCustomers(legacyRef.current);
+      }
+
+      // Older backend: page through the full list here, and fetch carts for
+      // this page only.
+      const q = query.toLowerCase();
+      const matches = legacyRef.current.filter((c) =>
+        !q ||
+        (c.first_name || c.name || c.full_name || "").toLowerCase().includes(q) ||
+        (c.last_name || "").toLowerCase().includes(q) ||
+        (c.email || "").toLowerCase().includes(q) ||
+        (c.mobile_number || c.phone || "").includes(q)
+      );
+      const slice = matches.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+      const carts = await Promise.allSettled(slice.map((c) => api("get", `/get_customer_cart_admin/${c.id}`)));
+      if (!current()) return;
+      setCustomers(slice.map((c, i) => ({
+        ...c,
+        cart_count: carts[i].status === "fulfilled" ? (carts[i].value.data?.cart_items?.length ?? 0) : 0,
+      })));
+      setTotal(matches.length);
+    } catch {
+      if (!current()) return;
+      setCustomers([]);
+      setTotal(0);
+      setLoadError("Couldn't load leads. Check your connection and try again.");
+    }
+    if (current()) setLoading(false);
+  }, [api, page, query, setNewLeadsCount, setNewLeadsCountFromCustomers]);
+
+  useEffect(() => {
+    if (!ready) return;
+    loadPage();
+  }, [ready, loadPage]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+
+  // Change one lead on screen (and in the older-backend list, if any).
+  const patchCustomer = (id, changes) => {
+    setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, ...changes } : c)));
+    if (legacyRef.current) {
+      legacyRef.current = legacyRef.current.map((c) => (c.id === id ? { ...c, ...changes } : c));
+    }
+  };
+
+  // The sidebar badge counts new leads nobody has opened yet.
+  const countsAsNew = (c) => isNewLead(c) && !c.admin_viewed_at;
+  const adjustBadge = (before, after) => {
+    const delta = (countsAsNew(after) ? 1 : 0) - (countsAsNew(before) ? 1 : 0);
+    if (delta) setNewLeadsCount((n) => Math.max(0, n + delta));
+  };
 
   const handleMarkViewed = async (customer) => {
     if (customer.admin_viewed_at) return;
-    const viewedAt = new Date().toISOString();
-    setCustomers((prev) => {
-      const next = prev.map((c) => c.id === customer.id ? { ...c, admin_viewed_at: viewedAt } : c);
-      setNewLeadsCountFromCustomers(next);
-      return next;
-    });
+    const changes = { admin_viewed_at: new Date().toISOString() };
+    patchCustomer(customer.id, changes);
+    adjustBadge(customer, { ...customer, ...changes });
     try {
       await api("post", `/mark_customer_viewed/${customer.id}`);
     } catch {}
   };
-
-  const fetchCustomers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api("get", "/get_all_customers");
-      const list = Array.isArray(res.data?.customers) ? res.data.customers : [];
-      setCustomers(list);
-      setNewLeadsCountFromCustomers(list);
-      // Fetch cart counts for all customers in parallel
-      const results = await Promise.allSettled(
-        list.map((c) => api("get", `/get_customer_cart_admin/${c.id}`))
-      );
-      const counts = {};
-      results.forEach((r, i) => {
-        counts[list[i].id] = r.status === "fulfilled" ? (r.value.data?.cart_items?.length ?? 0) : 0;
-      });
-      setCartCounts(counts);
-    } catch {
-      setCustomers([]);
-    }
-    setLoading(false);
-  }, [api]);
-
-  useEffect(() => {
-    if (!ready) return;
-    fetchCustomers();
-  }, [ready, fetchCustomers]);
-
-  const filtered = customers.filter((c) => {
-    const q = search.toLowerCase();
-    return (
-      !q ||
-      (c.first_name || c.name || c.full_name || "").toLowerCase().includes(q) ||
-      (c.last_name || "").toLowerCase().includes(q) ||
-      (c.email || "").toLowerCase().includes(q) ||
-      (c.mobile_number || c.phone || "").includes(q)
-    );
-  });
-
-  const totalPages = Math.ceil(filtered.length / PER_PAGE);
-  const paginated = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
   const toggleStatus = async (customer) => {
     setToggling(customer.id);
     const newStatus = customer.is_active === 1 || customer.is_active === "1" || customer.is_active === true ? 0 : 1;
     try {
       await api("get", `/update_customer_status/${customer.id}/${newStatus}`);
-      setCustomers((prev) => prev.map((c) => c.id === customer.id ? { ...c, is_active: newStatus } : c));
+      patchCustomer(customer.id, { is_active: newStatus });
     } catch {}
     setToggling(null);
   };
@@ -596,11 +641,8 @@ export default function Customers() {
     setUpdatingLead(customer.id);
     try {
       await api("post", `/update_customer_lead_status/${customer.id}`, { lead_status: newStatus });
-      setCustomers((prev) => {
-        const next = prev.map((c) => c.id === customer.id ? { ...c, lead_status: newStatus } : c);
-        setNewLeadsCountFromCustomers(next);
-        return next;
-      });
+      patchCustomer(customer.id, { lead_status: newStatus });
+      adjustBadge(customer, { ...customer, lead_status: newStatus });
     } catch {}
     setUpdatingLead(null);
   };
@@ -621,23 +663,30 @@ export default function Customers() {
           <FiSearch size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, email or phone..."
             className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-[#04A9FF] bg-white shadow-sm"
           />
         </div>
         <div className="text-sm text-gray-400 font-medium whitespace-nowrap">
-          {filtered.length} customer{filtered.length !== 1 ? "s" : ""}
+          {loading && !customers.length ? "Loading…" : loadError ? "" : `${total.toLocaleString("en-IN")} customer${total !== 1 ? "s" : ""}`}
         </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        {loading ? (
+        {loading && !customers.length ? (
           <div className="p-5 space-y-3">{[...Array(8)].map((_, i) => <div key={i} className="h-14 bg-gray-50 rounded-xl animate-pulse" />)}</div>
-        ) : paginated.length === 0 ? (
-          <div className="py-20 text-center text-gray-400 text-sm">No customers found</div>
+        ) : loadError ? (
+          <div className="py-20 text-center text-sm">
+            <p className="text-red-600">{loadError}</p>
+            <button onClick={loadPage} className="mt-3 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF] hover:bg-[#04A9FF]/20">
+              Try again
+            </button>
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="py-20 text-center text-gray-400 text-sm">{query ? `No customers match "${query}"` : "No customers found"}</div>
         ) : (
-          <div>
+          <div className={`transition-opacity ${loading ? "opacity-50 pointer-events-none" : ""}`} aria-busy={loading}>
             {/* Desktop table */}
             <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-sm">
@@ -653,7 +702,7 @@ export default function Customers() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {paginated.map((customer) => {
+                  {customers.map((customer) => {
                     const active = isActive(customer);
                     const noted = hasNotes(customer);
                     const newLead = isNewLead(customer) && !customer.admin_viewed_at;
@@ -696,10 +745,10 @@ export default function Customers() {
                           </select>
                         </td>
                         <td className="px-5 py-3.5">
-                          {cartCounts[customer.id] > 0 ? (
+                          {customer.cart_count > 0 ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-50 text-orange-600">
                               <FiShoppingCart size={11} />
-                              {cartCounts[customer.id]}
+                              {customer.cart_count}
                             </span>
                           ) : (
                             <span className="text-xs text-gray-300">—</span>
@@ -737,7 +786,7 @@ export default function Customers() {
 
             {/* Mobile card view */}
             <div className="lg:hidden divide-y divide-gray-50">
-              {paginated.map((customer) => {
+              {customers.map((customer) => {
                 const active = isActive(customer);
                 const noted = hasNotes(customer);
                 const newLead = isNewLead(customer) && !customer.admin_viewed_at;
@@ -772,9 +821,9 @@ export default function Customers() {
                           ))}
                         </select>
                         <p className="text-xs text-gray-500 mt-0.5">{customer.mobile_number || customer.phone || "—"}</p>
-                        {cartCounts[customer.id] > 0 && (
+                        {customer.cart_count > 0 && (
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-orange-50 text-orange-600">
-                            <FiShoppingCart size={10} /> {cartCounts[customer.id]} in cart
+                            <FiShoppingCart size={10} /> {customer.cart_count} in cart
                           </span>
                         )}
                         <div className="flex items-center gap-2 mt-2">
@@ -810,7 +859,7 @@ export default function Customers() {
 
       {totalPages > 1 && (
         <div className="flex items-center justify-between mt-4">
-          <p className="text-xs text-gray-400">Page {page} of {totalPages} — {filtered.length} customers</p>
+          <p className="text-xs text-gray-400">Page {page} of {totalPages} — {total.toLocaleString("en-IN")} customers</p>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
               className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors">

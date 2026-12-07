@@ -170,7 +170,7 @@ export const AdminProvider = ({ children }) => {
     <AdminContext.Provider value={{
       adminToken, adminUser, authLoading, login, logout, api,
       role, roleKey: effectiveRole(role), roleLabel: roleLabel(role), areas, can,
-      newLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers,
+      newLeadsCount, setNewLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers,
       newAppointmentsCount, refreshAppointmentsCount,
       newEnquiriesCount, setNewEnquiriesCount, refreshEnquiriesCount,
     }}>
