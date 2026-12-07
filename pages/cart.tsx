@@ -8,6 +8,8 @@ import SimpleLayout from '../layout/SimpleLayout';
 import Skeleton from 'react-loading-skeleton';
 import compressImage from '../utils/compressImage';
 import { themeBgColor } from '../styles/typography';
+import { useMinOrder, formatRupees } from '@/hooks/useMinOrder';
+import EnquiryModal from '@/components/EnquiryModal';
 
 const Cart = () => {
   const navigate = useNavigate();
@@ -24,6 +26,11 @@ const Cart = () => {
   const [status, setStatus] = useState(null);
   const [couponData, setCouponData] = useState<any>(null);
   const [defaultCoupon, setDefaultCoupon] = useState<any[]>([]);
+  const [enquiryOpen, setEnquiryOpen] = useState(false);
+  // Below the minimum order (CRM → Shop settings) the cart offers an enquiry
+  // instead of checkout. Measured on the cart total before coupons, like the backend.
+  const minOrder = useMinOrder();
+  const belowMin = minOrder > 0 && Array.isArray(cart) && cart.length > 0 && grandTotal < minOrder;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -257,6 +264,7 @@ const Cart = () => {
   };
 
   const proceedHandler = () => {
+    if (belowMin) { setEnquiryOpen(true); return; }
     // GA4: begin_checkout
     if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
       window.gtag('event', 'begin_checkout', {
@@ -641,15 +649,39 @@ const Cart = () => {
                         </span>
                       </div>
 
-                      <p className="mt-2 text-xs font-medium text-center">
-                        Yayy! You get <span className='text-green-600 font-semibold'>FREE</span> delivery on this order
-                      </p>
-                      <button
-                        onClick={() => proceedHandler()}
-                        className={`mt-4 w-full ${themeBgColor} text-white p-2 rounded`}
-                      >
-                        PROCEED
-                      </button>
+                      {belowMin ? (
+                        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3" role="status">
+                          <p className="text-sm font-semibold text-amber-900">
+                            Minimum order value is {formatRupees(minOrder)}
+                          </p>
+                          <p className="text-xs text-amber-800 mt-1">
+                            Add {formatRupees(minOrder - grandTotal)} more to place your order, or send us an
+                            enquiry and our team will call you.
+                          </p>
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            <button type="button" onClick={() => navigate('/shop')}
+                              className={`${themeBgColor} text-white text-sm font-semibold py-2 rounded`}>
+                              Add more items
+                            </button>
+                            <button type="button" onClick={() => setEnquiryOpen(true)}
+                              className="border border-gray-800 text-gray-900 text-sm font-semibold py-2 rounded bg-white hover:bg-gray-50">
+                              Send enquiry
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="mt-2 text-xs font-medium text-center">
+                            Yayy! You get <span className='text-green-600 font-semibold'>FREE</span> delivery on this order
+                          </p>
+                          <button
+                            onClick={() => proceedHandler()}
+                            className={`mt-4 w-full ${themeBgColor} text-white p-2 rounded`}
+                          >
+                            PROCEED
+                          </button>
+                        </>
+                      )}
                     </div>
                     <img src='../images/icons.jpg' alt='icons' loading="lazy" />
                   </div>
@@ -764,6 +796,7 @@ const Cart = () => {
 
       )}
 
+      <EnquiryModal open={enquiryOpen} onClose={() => setEnquiryOpen(false)} cart={cart} cartTotal={grandTotal} />
     </SimpleLayout>
   );
 };

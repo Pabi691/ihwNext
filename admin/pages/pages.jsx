@@ -311,7 +311,7 @@ function PageModal({ page, onClose, onSave, saving }) {
                   <div>
                     Added inside the <code className="font-mono">&lt;head&gt;</code> of <b>{pagePath(slug)}</b> only, for page-specific
                     tags such as structured data (JSON-LD), verification meta tags or hreflang links.
-                    Code every page needs (analytics, chat widgets) belongs in <b>Settings → Custom Code</b>.
+                    Code every page needs (analytics, chat widgets) belongs in <b>SEO &amp; Content → Tracking code</b>.
                   </div>
                 </div>
                 <div>
@@ -324,7 +324,7 @@ function PageModal({ page, onClose, onSave, saving }) {
                     className={CODE} />
                   <p className="text-xs text-gray-400 mt-1.5">
                     Only paste code from a source you trust: it runs on the live site. Tags every page needs (Tag Manager,
-                    Analytics, Google Ads, Meta Pixel) are in Settings → Custom Code, so don&apos;t repeat them here.
+                    Analytics, Google Ads, Meta Pixel) are in SEO &amp; Content → Tracking code, so don&apos;t repeat them here.
                   </p>
                 </div>
               </>

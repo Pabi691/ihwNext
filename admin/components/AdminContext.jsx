@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import axios from "axios";
+import { isStaff, areasOf, roleLabel, effectiveRole } from "./permissions";
 
 const AdminContext = createContext();
 export const useAdmin = () => useContext(AdminContext);
@@ -16,16 +17,27 @@ const API_BASE = VIA_PROXY ? "/api" : `${process.env.NEXT_PUBLIC_BACKEND_URL}/ap
 // Local dev only: /images goes through that proxy so uploads land on the live CDN.
 const IMAGES_BASE = VIA_PROXY || process.env.NEXT_PUBLIC_IMAGES_VIA_PROXY ? "/api" : API_BASE;
 
+const TOKEN_KEY = "ihw_admin_token";
+const USER_KEY = "ihw_admin_user";
+
 export const AdminProvider = ({ children }) => {
   const [adminToken, setAdminToken] = useState(null);
   const [adminUser, setAdminUser]   = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [newLeadsCount, setNewLeadsCount] = useState(0);
   const [newAppointmentsCount, setNewAppointmentsCount] = useState(0);
+  const [newEnquiriesCount, setNewEnquiriesCount] = useState(0);
+
+  const clearSession = useCallback(() => {
+    setAdminToken(null);
+    setAdminUser(null);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("ihw_admin_token");
-    const user  = localStorage.getItem("ihw_admin_user");
+    const token = localStorage.getItem(TOKEN_KEY);
+    const user  = localStorage.getItem(USER_KEY);
     if (token && user) {
       setAdminToken(token);
       setAdminUser(JSON.parse(user));
@@ -33,18 +45,39 @@ export const AdminProvider = ({ children }) => {
     setAuthLoading(false);
   }, []);
 
+  // Check the saved login with the server once per visit, so a changed role
+  // or a deactivated account takes effect without waiting for a sign-out.
+  useEffect(() => {
+    if (!adminToken) return;
+    let alive = true;
+    axios.post(`${API_BASE}/validate_token`, {}, {
+      headers: { Authorization: `Bearer ${adminToken}`, Accept: "application/json" },
+    }).then(({ data }) => {
+      if (!alive) return;
+      if (data?.status && data.user && isStaff(data.user.role)) {
+        setAdminUser(data.user);
+        localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+      } else {
+        clearSession();
+      }
+    }).catch((e) => {
+      // Signed out on the server (token deleted). Network errors keep the session.
+      if (alive && e?.response?.status === 401) clearSession();
+    });
+    return () => { alive = false; };
+  }, [adminToken, clearSession]);
+
   const login = async (email, password) => {
     try {
       const { data } = await axios.post(`${API_BASE}/sign_in`, { email, password });
       if (data.status && data.access_token) {
-        const role = data.user?.role;
-        if (role === "customer" || role === "guest") {
-          return { success: false, message: "Access denied. Admin accounts only." };
+        if (!isStaff(data.user?.role)) {
+          return { success: false, message: "This account can't use the CRM. Ask a Super Admin for a CRM login." };
         }
         setAdminToken(data.access_token);
         setAdminUser(data.user);
-        localStorage.setItem("ihw_admin_token", data.access_token);
-        localStorage.setItem("ihw_admin_user", JSON.stringify(data.user));
+        localStorage.setItem(TOKEN_KEY, data.access_token);
+        localStorage.setItem(USER_KEY, JSON.stringify(data.user));
         return { success: true };
       }
       return { success: false, message: data.error_message || "Invalid credentials." };
@@ -54,11 +87,16 @@ export const AdminProvider = ({ children }) => {
   };
 
   const logout = () => {
-    setAdminToken(null);
-    setAdminUser(null);
-    localStorage.removeItem("ihw_admin_token");
-    localStorage.removeItem("ihw_admin_user");
+    if (adminToken) {
+      // Best effort: also end the login on the server.
+      axios.post(`${API_BASE}/logout`, {}, { headers: { Authorization: `Bearer ${adminToken}` } }).catch(() => {});
+    }
+    clearSession();
   };
+
+  const role = adminUser?.role;
+  const areas = useMemo(() => areasOf(role), [role]);
+  const can = useCallback((area) => areas.includes(area), [areas]);
 
   const api = useCallback(async (method, endpoint, body = null) => {
     const isFormData = body instanceof FormData;
@@ -81,22 +119,30 @@ export const AdminProvider = ({ children }) => {
     setNewLeadsCount(count);
   }, []);
 
+  // Sidebar badges (Sales & Leads only). /crm_dashboard counts on the server;
+  // the full customer list is the fallback for an older backend.
   const refreshNewLeadsCount = useCallback(async () => {
     try {
+      const res = await api("get", "/crm_dashboard");
+      const n = res.data?.sales?.new_leads;
+      if (typeof n === "number") { setNewLeadsCount(n); return; }
+    } catch {}
+    try {
       const res = await api("get", "/get_all_customers");
-      const list = Array.isArray(res.data?.customers) ? res.data.customers : [];
-      setNewLeadsCountFromCustomers(list);
+      setNewLeadsCountFromCustomers(Array.isArray(res.data?.customers) ? res.data.customers : []);
     } catch {}
   }, [api, setNewLeadsCountFromCustomers]);
 
+  const canSales = can("sales");
+
   useEffect(() => {
-    if (!adminToken) return;
+    if (!adminToken || !canSales) return;
     refreshNewLeadsCount();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminToken]);
+  }, [adminToken, canSales]);
 
-  // New appointment requests from the mobile app (sidebar badge). Polled so a
-  // booking made while the CRM is open shows up within a minute.
+  // New appointment requests from the mobile app. Polled so a booking made
+  // while the CRM is open shows up within a minute.
   const refreshAppointmentsCount = useCallback(async () => {
     try {
       const res = await api("get", "/appointments_summary");
@@ -104,15 +150,30 @@ export const AdminProvider = ({ children }) => {
     } catch {}
   }, [api]);
 
+  // New website enquiries (contact form + carts below the minimum order).
+  const refreshEnquiriesCount = useCallback(async () => {
+    try {
+      const res = await api("get", "/enquiries?status=new&per_page=10");
+      setNewEnquiriesCount(Number(res.data?.counts?.new) || 0);
+    } catch {}
+  }, [api]);
+
   useEffect(() => {
-    if (!adminToken) return;
-    refreshAppointmentsCount();
-    const timer = setInterval(refreshAppointmentsCount, 60000);
+    if (!adminToken || !canSales) return;
+    const refresh = () => { refreshAppointmentsCount(); refreshEnquiriesCount(); };
+    refresh();
+    const timer = setInterval(refresh, 60000);
     return () => clearInterval(timer);
-  }, [adminToken, refreshAppointmentsCount]);
+  }, [adminToken, canSales, refreshAppointmentsCount, refreshEnquiriesCount]);
 
   return (
-    <AdminContext.Provider value={{ adminToken, adminUser, authLoading, login, logout, api, newLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers, newAppointmentsCount, refreshAppointmentsCount }}>
+    <AdminContext.Provider value={{
+      adminToken, adminUser, authLoading, login, logout, api,
+      role, roleKey: effectiveRole(role), roleLabel: roleLabel(role), areas, can,
+      newLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers,
+      newAppointmentsCount, refreshAppointmentsCount,
+      newEnquiriesCount, setNewEnquiriesCount, refreshEnquiriesCount,
+    }}>
       {children}
     </AdminContext.Provider>
   );

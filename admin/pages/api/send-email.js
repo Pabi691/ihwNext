@@ -1,9 +1,13 @@
 import nodemailer from "nodemailer";
+import { requireStaff } from "../../utils/requireStaff";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
+
+  // Only signed-in Sales & Leads staff may send mail from the company account.
+  if (!(await requireStaff(req, res, "sales"))) return;
 
   const { to, subject, message, customerName } = req.body;
 

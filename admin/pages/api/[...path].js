@@ -1,7 +1,11 @@
-import { request as httpsRequest } from "node:https";
-import { request as httpRequest } from "node:http";
+import {
+  BACKEND_ORIGIN,
+  BACKEND_RESOLVE,
+  BACKEND_HOSTNAME,
+  BROWSER_UA,
+  requestViaLoopback,
+} from "../../utils/backend";
 
-const BACKEND_ORIGIN = (process.env.API_BACKEND_URL || "https://server.indianhairworld.com").replace(/\/+$/, "");
 const LOCAL_API_BASE = `${BACKEND_ORIGIN}/api`;
 
 // Page images (uploads + the media library) must live on the Hostinger CDN even
@@ -11,66 +15,11 @@ const LOCAL_API_BASE = `${BACKEND_ORIGIN}/api`;
 const CDN_API_BASE = `${(process.env.PROD_BACKEND_URL || "https://server.indianhairworld.com").replace(/\/+$/, "")}/api`;
 const CDN_UPLOAD_TOKEN = process.env.PROD_UPLOAD_TOKEN || "";
 
-// API_BACKEND_RESOLVE: an IP to connect to instead of looking the backend up in
-// DNS — 127.0.0.1 when this CRM runs on the same Hostinger server as Laravel.
-// TLS SNI, the Host header and certificate checks still use the real hostname
-// (the `curl --resolve host:443:IP` trick), so the call never touches the CDN
-// edge, which refuses requests coming from Hostinger's own servers. Same as the
-// storefront's pages/api/[...path].ts. Setting it also makes the browser use
-// this proxy instead of calling Laravel cross-origin (see next.config.js).
-const BACKEND_RESOLVE = (process.env.API_BACKEND_RESOLVE || "").trim();
-const BACKEND_HOSTNAME = new URL(BACKEND_ORIGIN).hostname;
-
-// Some edge/WAF layers 403 requests that look like bots (no UA, or "node").
-const BROWSER_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-
 export const config = {
   api: {
     bodyParser: false,
   },
 };
-
-// Connects the socket to `connectHost` but keeps the URL's hostname for SNI,
-// the Host header and certificate validation.
-function requestViaLoopback(targetUrl, connectHost, method, headers, body) {
-  const u = new URL(targetUrl);
-  const isHttps = u.protocol === "https:";
-  const reqFn = isHttps ? httpsRequest : httpRequest;
-  const port = Number(u.port) || (isHttps ? 443 : 80);
-
-  return new Promise((resolve, reject) => {
-    const r = reqFn(
-      {
-        host: connectHost,
-        port,
-        method,
-        path: u.pathname + u.search,
-        headers: {
-          ...headers,
-          host: u.hostname,
-          // node http() does not decompress; ask for identity so the body we
-          // relay matches the (stripped) content-encoding header.
-          "accept-encoding": "identity",
-          ...(body ? { "content-length": String(body.length) } : {}),
-        },
-        servername: isHttps ? u.hostname : undefined,
-        timeout: 60000,
-      },
-      (resp) => {
-        const chunks = [];
-        resp.on("data", (c) => chunks.push(c));
-        resp.on("end", () =>
-          resolve({ status: resp.statusCode || 502, headers: resp.headers, body: Buffer.concat(chunks) })
-        );
-      }
-    );
-    r.on("error", reject);
-    r.on("timeout", () => r.destroy(new Error("upstream timeout")));
-    if (body && body.length) r.write(body);
-    r.end();
-  });
-}
 
 function relay(res, status, upstreamHeaders, buffer) {
   res.status(status);

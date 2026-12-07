@@ -1,227 +1,226 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { useAdmin } from "./AdminContext";
-import {
-  FiGrid, FiShoppingBag, FiPackage, FiUsers, FiTag, FiGift,
-  FiStar, FiBookOpen, FiMenu, FiBell, FiLogOut, FiChevronRight,
-  FiX, FiTruck, FiRotateCcw, FiAward, FiDroplet, FiMaximize2,
-  FiFileText, FiChevronDown, FiChevronUp, FiPlus, FiBox, FiNavigation,
-  FiMapPin, FiCreditCard, FiSettings, FiAlertCircle, FiCheckCircle, FiBarChart2,
-  FiImage, FiFolder, FiCalendar, FiSmartphone,
-} from "react-icons/fi";
+import { DASHBOARD, SECTIONS, menuFor, canOpen } from "./permissions";
+import { FiMenu, FiLogOut, FiX, FiChevronDown, FiLock } from "react-icons/fi";
 
-const NAV = [
-  { href: "/", label: "Dashboard", icon: FiGrid, exact: true },
-  { href: "/appointments", label: "Appointments", icon: FiCalendar },
-  {
-    label: "Orders", icon: FiShoppingBag,
-    children: [
-      { href: "/orders",                 label: "All Orders",           icon: FiShoppingBag },
-      { href: "/process-orders",         label: "Process Orders",       icon: FiBox },
-      { href: "/assigned-for-delivery",  label: "Assigned For Delivery",icon: FiNavigation },
-      { href: "/shipped-orders",         label: "Shipped Orders",       icon: FiTruck },
-      { href: "/delivered-orders",       label: "Delivered",            icon: FiCheckCircle },
-      { href: "/return-orders",          label: "Return Orders",        icon: FiRotateCcw },
-      { href: "/online-transactions",    label: "Online Transactions",  icon: FiCreditCard },
-      { href: "/pending-refunds",        label: "Pending Refunds",      icon: FiAlertCircle },
-    ],
-  },
-  {
-    label: "Products", icon: FiPackage,
-    children: [
-      { href: "/products",        label: "All Products",  icon: FiPackage },
-      { href: "/products/create", label: "Add Product",   icon: FiPlus },
-      { href: "/stock",           label: "Stock",         icon: FiBarChart2 },
-      { href: "/categories",      label: "Categories",    icon: FiTag },
-      { href: "/brands",          label: "Brands",        icon: FiAward },
-      { href: "/colors",          label: "Colors",        icon: FiDroplet },
-      { href: "/sizes",           label: "Sizes",         icon: FiMaximize2 },
-    ],
-  },
-  { href: "/customers", label: "Customers", icon: FiUsers },
-  { href: "/coupons",   label: "Coupons",   icon: FiGift },
-  {
-    label: "Reviews", icon: FiStar,
-    children: [
-      { href: "/reviews",     label: "Product Reviews", icon: FiStar },
-      { href: "/gmb-reviews", label: "GMB Reviews",     icon: FiMapPin },
-    ],
-  },
-  { href: "/blogs",     label: "Blogs",     icon: FiBookOpen },
-  { href: "/media",     label: "Media",     icon: FiFolder },
-  { href: "/pages",     label: "Pages",     icon: FiFileText },
-  { href: "/transformations", label: "Transformations", icon: FiImage },
-  { href: "/mobile-app", label: "Mobile App", icon: FiSmartphone },
-  { href: "/settings",  label: "Settings",  icon: FiSettings },
-];
+const COLLAPSED_KEY = "ihw:nav-collapsed";
 
-function NavGroup({ item, onClose }) {
-  const router = useRouter();
-  const isChildActive = item.children?.some((c) =>
-    router.pathname === c.href || router.pathname.startsWith(c.href + "/")
-  );
-  const [open, setOpen] = useState(isChildActive);
-  const Icon = item.icon;
+const isItemActive = (pathname, item) =>
+  item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
 
+/** The section and item the current page belongs to (for the header trail). */
+function locate(pathname) {
+  for (const s of SECTIONS) {
+    const item = s.items.find((i) => isItemActive(pathname, i))
+      || s.items.find((i) => pathname.startsWith(i.href.replace(/s$/, "")) && i.href !== "/");
+    if (item) return { section: s, item };
+  }
+  return null;
+}
+
+function Badge({ value, tone, active, title }) {
+  if (!value) return null;
   return (
-    <div>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all w-full text-left
-          ${isChildActive ? "bg-slate-800 text-white" : "text-slate-400 hover:bg-slate-800/80 hover:text-white"}`}
-      >
-        <Icon size={17} className={isChildActive ? "text-white" : "text-slate-500 group-hover:text-white transition-colors"} />
-        <span className="flex-1">{item.label}</span>
-        {open ? <FiChevronUp size={13} className="opacity-60" /> : <FiChevronDown size={13} className="opacity-60" />}
-      </button>
-      {open && (
-        <div className="ml-3 mt-0.5 pl-3 border-l border-slate-700 space-y-0.5">
-          {item.children.map((child) => {
-            const active = router.pathname === child.href || router.pathname.startsWith(child.href + "/") && child.href !== "/products";
-            const CIcon = child.icon;
-            return (
-              <Link
-                key={child.href}
-                href={child.href}
-                onClick={onClose}
-                className={`group flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all
-                  ${active
-                    ? "bg-[#04A9FF] text-white shadow-md shadow-[#04A9FF]/20"
-                    : "text-slate-400 hover:bg-slate-800/80 hover:text-white"}`}
-              >
-                <CIcon size={14} className={active ? "text-white" : "text-slate-500 group-hover:text-white"} />
-                {child.label}
-              </Link>
-            );
-          })}
-        </div>
-      )}
+    <span title={title}
+      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${active ? "bg-white text-[#0070cc]" : tone}`}>
+      {value > 99 ? "99+" : value}
+    </span>
+  );
+}
+
+// Top-level row (Dashboard). Section headings use the same look, so the two
+// levels read as "menu" and "pages inside it".
+const TOP_ROW = "group w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13.5px] font-semibold transition-colors";
+
+function TopLink({ item, active, onNavigate }) {
+  const Icon = item.icon;
+  return (
+    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+      className={`${TOP_ROW} ${active ? "bg-[#04A9FF] text-white shadow-sm shadow-[#04A9FF]/20" : "text-slate-200 hover:bg-slate-800/70 hover:text-white"}`}>
+      <Icon size={16} className={active ? "text-white" : "text-slate-400 group-hover:text-white"} />
+      <span className="flex-1 truncate">{item.label}</span>
+    </Link>
+  );
+}
+
+// A page inside a section: indented on the section's guide line, no icon.
+function SubLink({ item, active, onNavigate, badge }) {
+  return (
+    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+      className={`relative ml-2 flex items-center gap-2 pl-3 pr-2.5 py-[7px] rounded-md text-[13px] transition-colors
+        ${active ? "bg-[#04A9FF]/15 text-white font-semibold" : "text-slate-400 hover:bg-slate-800/60 hover:text-white"}`}>
+      {/* covers the guide line next to the current page */}
+      <span aria-hidden className={`absolute -left-[9px] top-1 bottom-1 w-[2px] rounded-full ${active ? "bg-[#04A9FF]" : "bg-transparent"}`} />
+      <span className="flex-1 truncate">{item.label}</span>
+      {badge}
+    </Link>
+  );
+}
+
+function NoAccess({ roleLabel }) {
+  return (
+    <div className="max-w-md mx-auto mt-20 text-center">
+      <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
+        <FiLock size={20} />
+      </div>
+      <h2 className="mt-4 text-gray-900 font-bold text-lg">This page isn&apos;t part of your role</h2>
+      <p className="mt-1.5 text-sm text-gray-500">
+        You&apos;re signed in as <b>{roleLabel}</b>. If you need it for your work, ask a Super Admin to change your role in
+        Users &amp; roles.
+      </p>
+      <Link href="/" className="inline-block mt-5 px-4 py-2 rounded-xl bg-[#04A9FF] text-white text-sm font-semibold">
+        Back to dashboard
+      </Link>
     </div>
   );
 }
 
 export default function AdminLayout({ children, title = "Dashboard" }) {
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState([]);
   const router = useRouter();
-  const { adminUser, logout, newLeadsCount, newAppointmentsCount } = useAdmin();
+  const { adminUser, role, roleLabel, logout, newLeadsCount, newAppointmentsCount, newEnquiriesCount } = useAdmin();
+  const pathname = router.pathname;
 
-  const isActive = ({ href, exact }) =>
-    exact ? router.pathname === href : router.pathname.startsWith(href);
+  const menu = useMemo(() => menuFor(role), [role]);
+  const here = useMemo(() => locate(pathname), [pathname]);
+  // Menu pages use their menu name in the header (some pages still call
+  // themselves by older names); other pages (order details...) keep theirs.
+  const heading = here && here.item.href === pathname ? here.item.label : title;
+  const allowed = !adminUser || canOpen(role, pathname);
+
+  useEffect(() => {
+    try { setCollapsed(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]")); } catch {}
+  }, []);
+
+  const toggleSection = (id) => {
+    setCollapsed((c) => {
+      const next = c.includes(id) ? c.filter((x) => x !== id) : [...c, id];
+      try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
 
   const avatar = adminUser?.name?.[0]?.toUpperCase() || "A";
   const handleLogout = () => { logout(); router.replace("/login"); };
+  const close = () => setOpen(false);
+
+  const badgeFor = (item, active) => {
+    if (item.badge === "leads") {
+      return <Badge value={newLeadsCount} tone="bg-blue-500 text-white" active={active} title="New leads not opened yet" />;
+    }
+    if (item.badge === "appointments") {
+      return <Badge value={newAppointmentsCount} tone="bg-amber-400 text-slate-900" active={active} title="New requests to confirm" />;
+    }
+    if (item.badge === "enquiries") {
+      return <Badge value={newEnquiriesCount} tone="bg-emerald-500 text-white" active={active} title="New enquiries from the website" />;
+    }
+    return null;
+  };
+  const needsAttention = (section) => section.items.some((i) =>
+    (i.badge === "leads" && newLeadsCount) || (i.badge === "appointments" && newAppointmentsCount)
+    || (i.badge === "enquiries" && newEnquiriesCount));
 
   return (
     <div className="flex h-screen bg-gray-50 overflow-hidden">
-      {open && (
-        <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setOpen(false)} />
-      )}
+      {open && <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={close} />}
 
       {/* Sidebar */}
-      <aside className={`
-        fixed inset-y-0 left-0 z-50 w-64 flex flex-col bg-slate-950 border-r border-slate-800
-        transition-transform duration-300 lg:static lg:translate-x-0
-        ${open ? "translate-x-0" : "-translate-x-full"}
-      `}>
-        {/* Brand */}
+      <aside className={`fixed inset-y-0 left-0 z-50 w-64 flex flex-col bg-slate-950 border-r border-slate-800
+        transition-transform duration-300 lg:static lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
-          <div className="flex items-center gap-3">
+          <Link href="/" onClick={close} className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center shadow-lg shadow-[#04A9FF]/30">
               <span className="text-white text-xs font-black tracking-tight">IHW</span>
             </div>
             <div>
               <p className="text-white text-sm font-bold leading-none">IndianHairWorld</p>
-              <p className="text-slate-500 text-[11px] mt-0.5">Admin Dashboard</p>
+              <p className="text-slate-500 text-[11px] mt-0.5">CRM</p>
             </div>
-          </div>
-          <button onClick={() => setOpen(false)} className="lg:hidden text-slate-500 hover:text-white">
+          </Link>
+          <button onClick={close} className="lg:hidden text-slate-500 hover:text-white" aria-label="Close menu">
             <FiX size={18} />
           </button>
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-          <p className="text-slate-600 text-[10px] font-bold uppercase tracking-widest px-3 mb-3">Menu</p>
-          {NAV.map((item, idx) => {
-            if (item.children) {
-              return <NavGroup key={idx} item={item} onClose={() => setOpen(false)} />;
-            }
-            const active = isActive(item);
-            const Icon = item.icon;
+        <nav className="flex-1 px-3 py-3 overflow-y-auto [scrollbar-width:thin]" aria-label="Main">
+          <TopLink item={DASHBOARD} active={pathname === "/"} onNavigate={close} />
+
+          {menu.map((section) => {
+            const hasActive = section.items.some((i) => isItemActive(pathname, i));
+            const isOpen = hasActive || !collapsed.includes(section.id);
+            const SIcon = section.icon;
             return (
-              <Link key={item.href} href={item.href} onClick={() => setOpen(false)}
-                className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all
-                  ${active
-                    ? "bg-[#04A9FF] text-white shadow-md shadow-[#04A9FF]/20"
-                    : "text-slate-400 hover:bg-slate-800/80 hover:text-white"}`}>
-                <Icon size={17} className={active ? "text-white" : "text-slate-500 group-hover:text-white transition-colors"} />
-                <span className="flex-1">{item.label}</span>
-                {item.href === "/customers" && newLeadsCount > 0 && (
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${active ? "bg-white text-[#04A9FF]" : "bg-blue-500 text-white"}`}>
-                    {newLeadsCount > 99 ? "99+" : newLeadsCount}
-                  </span>
+              <div key={section.id} className="mt-1">
+                <button type="button" onClick={() => toggleSection(section.id)} aria-expanded={isOpen}
+                  className={`${TOP_ROW} ${hasActive ? "text-white" : "text-slate-200 hover:bg-slate-800/70 hover:text-white"}`}>
+                  <SIcon size={16} className={hasActive ? "text-[#04A9FF]" : "text-slate-400 group-hover:text-white"} />
+                  <span className="flex-1 text-left truncate">{section.label}</span>
+                  {!isOpen && needsAttention(section) && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Needs attention" />
+                  )}
+                  <FiChevronDown size={14} className={`text-slate-500 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
+                </button>
+                {isOpen && (
+                  // ml-5 puts the guide line under the centre of the section icon.
+                  <div className="ml-5 mt-0.5 mb-2 border-l border-slate-700/70 space-y-0.5">
+                    {section.items.map((item) => {
+                      const active = isItemActive(pathname, item);
+                      return <SubLink key={item.href} item={item} active={active} onNavigate={close} badge={badgeFor(item, active)} />;
+                    })}
+                  </div>
                 )}
-                {item.href === "/appointments" && newAppointmentsCount > 0 && (
-                  <span title="New requests to confirm" className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${active ? "bg-white text-[#04A9FF]" : "bg-amber-400 text-slate-900"}`}>
-                    {newAppointmentsCount > 99 ? "99+" : newAppointmentsCount}
-                  </span>
-                )}
-                {active && <FiChevronRight size={13} className="opacity-60" />}
-              </Link>
+              </div>
             );
           })}
         </nav>
 
-        {/* User + Logout */}
-        <div className="px-3 py-4 border-t border-slate-800 space-y-2">
+        <div className="px-3 py-3 border-t border-slate-800">
           <div className="flex items-center gap-3 px-3 py-2">
             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
               {avatar}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-white text-xs font-semibold truncate">{adminUser?.name || "Admin"}</p>
-              <p className="text-slate-500 text-[10px] mt-0.5 capitalize">{adminUser?.role || "admin"}</p>
+              <p className="text-slate-500 text-[10px] mt-0.5 truncate">{roleLabel}</p>
             </div>
-            <span className="w-2 h-2 bg-emerald-400 rounded-full flex-shrink-0" />
           </div>
           <button onClick={handleLogout}
-            className="flex items-center gap-2.5 w-full px-3 py-2 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-xl text-sm font-medium transition-all">
-            <FiLogOut size={16} /> Sign Out
+            className="flex items-center gap-2.5 w-full px-3 py-2 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg text-sm font-medium transition-colors">
+            <FiLogOut size={15} /> Sign out
           </button>
         </div>
       </aside>
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="flex-shrink-0 bg-white border-b border-gray-100 px-5 py-3.5 flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setOpen(true)}
-              className="lg:hidden w-9 h-9 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-xl transition-colors">
+        <header className="flex-shrink-0 bg-white border-b border-gray-100 px-5 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setOpen(true)} aria-label="Open menu"
+              className="lg:hidden w-9 h-9 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-xl">
               <FiMenu size={20} />
             </button>
-            <div>
-              <h1 className="text-gray-900 font-bold text-base leading-none">{title}</h1>
-              <p className="text-gray-400 text-[11px] mt-0.5">Indian Hair World — Admin</p>
+            <div className="min-w-0">
+              <p className="text-gray-400 text-[11px] font-semibold uppercase tracking-wide truncate">
+                {here ? here.section.label : "Indian Hair World"}
+              </p>
+              <h1 className="text-gray-900 font-bold text-base leading-tight truncate">{heading}</h1>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button className="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors">
-              <FiBell size={18} />
-            </button>
-            <div className="flex items-center gap-2 pl-3 border-l border-gray-100 ml-1">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center text-white text-xs font-bold">
-                {avatar}
-              </div>
-              <div className="hidden sm:block">
-                <p className="text-gray-800 text-sm font-semibold leading-none">{adminUser?.name}</p>
-                <p className="text-gray-400 text-[11px] mt-0.5 capitalize">{adminUser?.role}</p>
-              </div>
+          <div className="flex items-center gap-2 pl-3">
+            <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold">
+              {roleLabel}
+            </span>
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center text-white text-xs font-bold"
+              title={adminUser?.name}>
+              {avatar}
             </div>
           </div>
         </header>
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 lg:p-6">
-          {children}
+          {allowed ? children : <NoAccess roleLabel={roleLabel} />}
         </main>
       </div>
     </div>

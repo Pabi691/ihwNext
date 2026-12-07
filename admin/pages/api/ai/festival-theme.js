@@ -15,6 +15,8 @@
  *           GEMINI_IMAGE_MODEL (default gemini-2.5-flash-image)
  */
 
+import { requireStaff } from "../../../utils/requireStaff";
+
 const PALETTE_KEYS = [
   "--rb-primary",
   "--rb-heading",
@@ -241,6 +243,8 @@ export default async function handler(req, res) {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ message: "Method not allowed" });
   }
+  // Each call spends Gemini credit: Design team (or Super Admin / Manager) only.
+  if (!(await requireStaff(req, res, "design"))) return;
   try {
     const { festival, date } = req.body || {};
     const cleanFestival = String(festival || "").trim().slice(0, 60);

@@ -13,6 +13,8 @@ import { IoChevronDownSharp, IoChevronUpSharp } from "react-icons/io5";
 import { toast } from 'react-toastify';
 import compressImage from '../utils/compressImage';
 import { themeBgColor } from '../styles/typography';
+import { useMinOrder, formatRupees } from '@/hooks/useMinOrder';
+import EnquiryModal from '@/components/EnquiryModal';
 import { useGlobal } from '../global/GlobalContext';
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { FaCalendarAlt, FaEnvelope, FaEye, FaEyeSlash, FaLock } from 'react-icons/fa';
@@ -29,6 +31,7 @@ const Checkout = () => {
   const [isAuthChecked, setIsAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [guestInfo, setGuestInfo] = useState(null);
+  const [enquiryOpen, setEnquiryOpen] = useState(false);
   const [showCompleteReg, setShowCompleteReg] = useState(false);
   // Complete-registration form state (for guests proceeding to checkout)
   const [regEmail, setRegEmail] = useState('');
@@ -41,6 +44,10 @@ const Checkout = () => {
   const [shippingValidate, setShippingValidate] = useState(false);
   // const [cartItems, setCartItems] = useState([]);
   const { cart, setCart, token, CGST, SGST, grandTotal, totalGST, subtotal, totalMRP, setToken, mergeLocalCartWithServer } = useGlobal();
+  // Minimum order (CRM → Shop settings), on the cart total before coupons.
+  // "Buy now" comes straight here, so checkout checks it too; the backend has the final say.
+  const minOrder = useMinOrder();
+  const belowMin = minOrder > 0 && Array.isArray(cart) && cart.length > 0 && grandTotal < minOrder;
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [shippingAddresses, setShippingAddresses] = useState([]);
   const [selectedAddress, setSelectedAddress] = useState(null);
@@ -323,6 +330,7 @@ const Checkout = () => {
 
   // console.log('cart', cart);
   const handleSubmit = async () => {
+    if (belowMin) { setEnquiryOpen(true); return; }
     setIsLoading(true);
     setLoading(true);
     const userToken = localStorage.getItem('userToken');
@@ -960,6 +968,27 @@ const Checkout = () => {
           ) : (
 
             <div className="checkout-page p-10 max-w-screen-2xl mx-auto">
+              {belowMin && (
+                <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 md:flex md:items-center md:justify-between gap-4" role="alert">
+                  <div>
+                    <p className="font-semibold text-amber-900">Minimum order value is {formatRupees(minOrder)}</p>
+                    <p className="text-sm text-amber-800 mt-0.5">
+                      Your cart is {formatRupees(grandTotal)}. Add {formatRupees(minOrder - grandTotal)} more to place your
+                      order, or send us an enquiry and our team will call you.
+                    </p>
+                  </div>
+                  <div className="mt-3 md:mt-0 flex gap-2 shrink-0">
+                    <button type="button" onClick={() => navigate('/shop')}
+                      className={`${themeBgColor} text-white text-sm font-semibold px-4 py-2 rounded`}>
+                      Add more items
+                    </button>
+                    <button type="button" onClick={() => setEnquiryOpen(true)}
+                      className="border border-gray-800 bg-white text-gray-900 text-sm font-semibold px-4 py-2 rounded hover:bg-gray-50">
+                      Send enquiry
+                    </button>
+                  </div>
+                </div>
+              )}
               <h4 className='font-semibold text-gray-900 text-lg md:text-2xl mt-2 mb-6'>Choose Your Payment Method</h4>
               <div className="md:flex-row gap-6 flex-col flex">
                 {/* Payment Method Tabs */}
@@ -1004,8 +1033,8 @@ const Checkout = () => {
                       <p className='text-sm mb-4'>
                         Additional cash collection charges of ₹ 20 is applicable on this order.
                       </p>
-                      <button disabled={loading} onClick={handleSubmit} className={`${loading ? 'bg-gray-400 text-black' : `${themeBgColor} text-white`} px-4 py-2 rounded w-full`}>
-                        {loading ? 'please wait...' : 'Place Order'}</button>
+                      <button disabled={loading || belowMin} onClick={handleSubmit} className={`${loading || belowMin ? 'bg-gray-400 text-black' : `${themeBgColor} text-white`} px-4 py-2 rounded w-full`}>
+                        {loading ? 'please wait...' : belowMin ? `Minimum order ${formatRupees(minOrder)}` : 'Place Order'}</button>
                     </>
 
                   ) : (
@@ -1020,8 +1049,8 @@ const Checkout = () => {
                         Select your preferred payment method and complete your purchase with confidence!
                       </p>
 
-                      <button disabled={loading} onClick={handleSubmit} className={`${loading ? 'bg-gray-400 text-black' : `${themeBgColor} text-white`} px-4 py-2 rounded w-full mt-4`}>
-                        {loading ? 'Processing...' : `Pay with Razorpay ${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(newSubtotal)}`}
+                      <button disabled={loading || belowMin} onClick={handleSubmit} className={`${loading || belowMin ? 'bg-gray-400 text-black' : `${themeBgColor} text-white`} px-4 py-2 rounded w-full mt-4`}>
+                        {loading ? 'Processing...' : belowMin ? `Minimum order ${formatRupees(minOrder)}` : `Pay with Razorpay ${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(newSubtotal)}`}
                       </button>
                     </>
 
@@ -1211,6 +1240,7 @@ const Checkout = () => {
           id="razorpay-checkout-js"
           src="https://checkout.razorpay.com/v1/checkout.js"
         />
+        <EnquiryModal open={enquiryOpen} onClose={() => setEnquiryOpen(false)} cart={cart} cartTotal={grandTotal} />
       </SimpleLayout>
     </ProtectedRoute>
   );

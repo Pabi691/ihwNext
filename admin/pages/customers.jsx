@@ -50,6 +50,7 @@ const EMAIL_TEMPLATES = [
 ];
 
 function EmailComposer({ customer, onClose, onSuccess }) {
+  const { adminToken } = useAdmin();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
@@ -79,7 +80,7 @@ function EmailComposer({ customer, onClose, onSuccess }) {
         subject: subject.trim(),
         message: body.trim(),
         customerName,
-      });
+      }, { headers: { Authorization: `Bearer ${adminToken}` } });
       setResult({ type: "success", msg: "Email sent successfully!" });
       setTimeout(() => {
         onSuccess?.();

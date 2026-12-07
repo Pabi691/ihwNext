@@ -1,130 +1,107 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Head from "next/head";
-import { useRouter } from "next/router";
+import Link from "next/link";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
+import { menuFor } from "@/components/permissions";
 import { statusInfo } from "@/components/mobileApp";
 import {
-  FiShoppingBag,
-  FiPackage,
-  FiUsers,
-  FiGift,
-  FiTrendingUp,
-  FiCalendar,
-  FiPhone,
+  FiUsers, FiCalendar, FiShoppingBag, FiBox, FiRotateCcw, FiStar, FiAlertTriangle, FiBarChart2,
+  FiPhone, FiTrendingUp, FiZap, FiCloudSnow, FiCheckCircle, FiRefreshCw, FiChevronRight, FiInbox,
 } from "react-icons/fi";
 
-const STATUS_STYLES = {
-  Pending: { bg: "bg-yellow-50", text: "text-yellow-700", dot: "bg-yellow-400" },
-  Processing: { bg: "bg-blue-50", text: "text-blue-700", dot: "bg-blue-400" },
-  Shipped: { bg: "bg-purple-50", text: "text-purple-700", dot: "bg-purple-400" },
-  Delivered: { bg: "bg-green-50", text: "text-green-700", dot: "bg-green-400" },
-  Cancelled: { bg: "bg-red-50", text: "text-red-700", dot: "bg-red-400" },
-  Returned: { bg: "bg-orange-50", text: "text-orange-700", dot: "bg-orange-400" },
+const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+
+const ORDER_TONES = {
+  "New Order": "bg-amber-50 text-amber-700",
+  Processing: "bg-blue-50 text-blue-700",
+  "Ready For Ship": "bg-indigo-50 text-indigo-700",
+  Shipped: "bg-purple-50 text-purple-700",
+  "Out for Delivery": "bg-purple-50 text-purple-700",
+  Delivered: "bg-green-50 text-green-700",
+  Completed: "bg-green-50 text-green-700",
 };
+const orderTone = (s) => ORDER_TONES[s]
+  || (/cancel|fail/i.test(s) ? "bg-red-50 text-red-700" : /return|refund/i.test(s) ? "bg-orange-50 text-orange-700" : "bg-gray-100 text-gray-600");
 
-function StatusBadge({ status }) {
-  const s = STATUS_STYLES[status] || STATUS_STYLES.Pending;
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${s.bg} ${s.text}`}
-    >
-      <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
-      {status}
-    </span>
-  );
+function greeting() {
+  const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }));
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-const getOrderStatus = (order) =>
-  order.order_status?.status_description || order.order_status_name || order.status || "Pending";
-
-const getOrderCustomerName = (order) => {
-  if (order.customer?.first_name || order.customer?.last_name) {
-    return `${order.customer.first_name || ""} ${order.customer.last_name || ""}`.trim();
+/** The "needs attention" tiles this role can see, built from the server's blocks. */
+function attentionTiles(d) {
+  const t = [];
+  if (d.sales) {
+    t.push({ key: "leads", label: "New leads", hint: "not opened yet", value: d.sales.new_leads, href: "/customers", icon: FiUsers });
+    t.push({ key: "enquiries", label: "Enquiries", hint: "new from the website", value: d.sales.new_enquiries, href: "/enquiries", icon: FiInbox });
+    t.push({ key: "appts", label: "Appointments", hint: "to confirm", value: d.sales.appointments_to_confirm, href: "/appointments", icon: FiCalendar });
   }
+  if (d.orders) {
+    t.push({ key: "new", label: "New orders", hint: "just placed", value: d.orders.new, href: "/orders", icon: FiShoppingBag });
+    t.push({ key: "dispatch", label: "To dispatch", hint: "assign a courier", value: d.orders.to_dispatch, href: "/process-orders", icon: FiBox });
+    t.push({ key: "returns", label: "Returns", hint: "requested", value: d.orders.return_requests, href: "/return-orders", icon: FiRotateCcw });
+  }
+  if (d.seo) {
+    t.push({ key: "reviews", label: "Reviews", hint: "to approve", value: d.seo.reviews_to_approve, href: "/reviews", icon: FiStar });
+  }
+  if (d.products) {
+    t.push({ key: "oos", label: "Out of stock", hint: "products", value: d.products.out_of_stock, href: "/stock", icon: FiAlertTriangle, tone: "rose" });
+    t.push({ key: "low", label: "Low stock", hint: "5 or fewer left", value: d.products.low_stock, href: "/stock", icon: FiBarChart2 });
+  }
+  return t;
+}
 
-  return order.customer_name || order.shipping_name || "-";
-};
-
-const getOrderAmount = (order) =>
-  parseFloat(order.pay_amt || order.total_amount || order.grand_total || 0);
-
-function StatCard({ icon: Icon, label, value, color, href, loading }) {
-  const router = useRouter();
-
+function Tile({ tile }) {
+  const Icon = tile.icon;
+  const busy = typeof tile.value === "number" && tile.value > 0;
+  const tone = tile.tone === "rose" ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-600";
   return (
-    <button
-      onClick={() => router.push(href)}
-      className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm flex items-center gap-4 text-left hover:shadow-md hover:scale-[1.02] transition-all w-full"
-    >
-      <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 ${color}`}>
-        <Icon size={22} className="text-white" />
+    <Link href={tile.href}
+      className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex items-center gap-3.5 hover:shadow-md hover:border-[#04A9FF]/30 transition">
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${busy ? tone : "bg-gray-50 text-gray-400"}`}>
+        <Icon size={18} />
       </div>
-      <div>
-        <p className="text-gray-500 text-xs font-semibold uppercase tracking-wide">{label}</p>
-        {loading ? (
-          <div className="h-7 w-16 bg-gray-100 rounded animate-pulse mt-1" />
-        ) : (
-          <p className="text-gray-900 text-2xl font-bold mt-0.5">{value ?? "-"}</p>
-        )}
+      <div className="min-w-0 flex-1">
+        <p className="text-2xl font-bold text-gray-900 leading-none">{tile.value ?? "–"}</p>
+        <p className="text-xs text-gray-500 mt-1 truncate"><b className="font-semibold text-gray-700">{tile.label}</b> {tile.hint}</p>
       </div>
-    </button>
+      <FiChevronRight className="text-gray-300 group-hover:text-[#04A9FF] flex-shrink-0" />
+    </Link>
   );
 }
 
-// Today's visits booked in the mobile app (hidden for accounts without access).
-function TodayVisits() {
-  const { api } = useAdmin();
-  const router = useRouter();
-  const [state, setState] = useState({ loading: true, list: [], counts: null, hidden: false });
-
-  useEffect(() => {
-    let alive = true;
-    api("get", "/appointments?view=today&per_page=8")
-      .then((res) => alive && setState({ loading: false, list: res.data?.appointments || [], counts: res.data?.counts || null, hidden: false }))
-      .catch(() => alive && setState({ loading: false, list: [], counts: null, hidden: true }));
-    return () => { alive = false; };
-  }, [api]);
-
-  if (state.hidden) return null;
-  const open = state.list.filter((a) => a.status === "new" || a.status === "confirmed");
-
+function Card({ title, icon: Icon, action, children, className = "" }) {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-6">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-        <div className="flex items-center gap-2">
-          <FiCalendar size={17} className="text-[#04A9FF]" />
-          <h2 className="text-gray-800 font-bold text-sm">Today's visits</h2>
-          {state.counts?.new > 0 && (
-            <span className="ml-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-              {state.counts.new} to confirm
-            </span>
-          )}
-        </div>
-        <button onClick={() => router.push("/appointments")} className="text-[#04A9FF] text-sm font-semibold hover:underline">
-          All appointments →
-        </button>
+    <section className={`bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${className}`}>
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+        <h2 className="flex items-center gap-2 text-gray-800 font-bold text-sm"><Icon size={16} className="text-[#04A9FF]" />{title}</h2>
+        {action}
       </div>
-      {state.loading ? (
-        <div className="p-5 grid sm:grid-cols-2 gap-3">
-          {[...Array(2)].map((_, i) => <div key={i} className="h-14 bg-gray-50 rounded-xl animate-pulse" />)}
-        </div>
-      ) : open.length === 0 ? (
-        <p className="px-6 py-6 text-gray-400 text-sm">No app bookings for today yet.</p>
+      {children}
+    </section>
+  );
+}
+
+function TodayVisits({ visits }) {
+  return (
+    <Card title="Today's visits" icon={FiCalendar}
+      action={<Link href="/appointments" className="text-[#04A9FF] text-xs font-semibold hover:underline">All appointments →</Link>}>
+      {!visits || visits.length === 0 ? (
+        <p className="px-5 py-6 text-gray-400 text-sm">No app bookings for today.</p>
       ) : (
-        <ul className="grid sm:grid-cols-2 gap-px bg-gray-100">
-          {open.map((a) => {
+        <ul className="divide-y divide-gray-50">
+          {visits.map((a) => {
             const s = statusInfo(a.status);
             return (
-              <li key={a.id} className="bg-white px-5 py-3.5 flex items-center gap-3">
+              <li key={a.id} className="px-5 py-3 flex items-center gap-3">
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${s.dot}`} title={s.label} />
                 <div className="min-w-0 flex-1">
                   <p className="text-gray-800 text-sm font-semibold truncate">{a.customer_name}</p>
                   <p className="text-gray-500 text-xs truncate">{a.service_name} · {a.branch_name}</p>
                 </div>
-                <a href={`tel:+91${a.phone}`} title="Call"
+                <a href={`tel:+91${a.phone}`} title={`Call ${a.customer_name}`}
                   className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:text-emerald-600 hover:border-emerald-400">
                   <FiPhone size={14} />
                 </a>
@@ -133,198 +110,181 @@ function TodayVisits() {
           })}
         </ul>
       )}
+    </Card>
+  );
+}
+
+function SalesSummary({ finance }) {
+  const rows = [["Today", finance?.today], ["This month", finance?.this_month]];
+  return (
+    <Card title="Website sales" icon={FiTrendingUp}
+      action={<Link href="/online-transactions" className="text-[#04A9FF] text-xs font-semibold hover:underline">Payments →</Link>}>
+      <div className="grid grid-cols-2 divide-x divide-gray-100">
+        {rows.map(([label, v]) => (
+          <div key={label} className="px-5 py-4">
+            <p className="text-xs font-semibold text-gray-500">{label}</p>
+            <p className="text-xl font-bold text-gray-900 mt-1">{v ? inr(v.amount) : "–"}</p>
+            <p className="text-xs text-gray-400">{v ? `${v.count} order${v.count === 1 ? "" : "s"}` : ""}</p>
+          </div>
+        ))}
+      </div>
+      <p className="px-5 pb-3 text-[11px] text-gray-400">Excludes cancelled, failed and refunded orders.</p>
+    </Card>
+  );
+}
+
+function ThemeStatus({ design }) {
+  return (
+    <Card title="Website look" icon={FiZap}
+      action={<Link href="/website-theme" className="text-[#04A9FF] text-xs font-semibold hover:underline">Website theme →</Link>}>
+      <div className="px-5 py-4 space-y-3 text-sm">
+        <p className="flex items-center gap-2">
+          <FiZap className={design?.festival_theme ? "text-amber-500" : "text-gray-300"} />
+          {design?.festival_theme ? <>Festival theme <b>{design.festival_theme}</b> is live</> : <span className="text-gray-500">No festival theme is on</span>}
+        </p>
+        <p className="flex items-center gap-2">
+          <FiCloudSnow className={design?.christmas ? "text-sky-500" : "text-gray-300"} />
+          {design?.christmas ? "Christmas effects are on" : <span className="text-gray-500">Christmas effects are off</span>}
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+function RecentOrders({ orders }) {
+  return (
+    <Card title="Recent orders" icon={FiShoppingBag}
+      action={<Link href="/orders" className="text-[#04A9FF] text-xs font-semibold hover:underline">All orders →</Link>}>
+      {!orders || orders.length === 0 ? (
+        <p className="px-5 py-6 text-gray-400 text-sm">No orders yet.</p>
+      ) : (
+        <ul className="divide-y divide-gray-50">
+          {orders.map((o) => (
+            <li key={o.id}>
+              <Link href={`/orders/${o.id}`} className="px-5 py-3 flex items-center gap-3 hover:bg-gray-50/70">
+                <span className="font-mono font-bold text-gray-700 text-sm w-16 flex-shrink-0">#{o.id}</span>
+                <span className="flex-1 min-w-0 text-sm text-gray-700 truncate">{o.customer}</span>
+                <span className={`hidden sm:inline-flex px-2 py-0.5 rounded-md text-[11px] font-semibold ${orderTone(o.status)}`}>{o.status}</span>
+                <span className="text-sm font-semibold text-gray-800 w-20 text-right">{inr(o.amount)}</span>
+                <span className="hidden md:block text-xs text-gray-400 w-24 text-right">
+                  {o.created_at ? new Date(o.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "-"}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Shortcuts({ menu }) {
+  return (
+    <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      {menu.map((s) => {
+        const SIcon = s.icon;
+        return (
+          <div key={s.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
+            <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-gray-400 mb-2"><SIcon size={12} />{s.label}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {s.items.map((i) => (
+                <Link key={i.href} href={i.href}
+                  className="px-2.5 py-1.5 rounded-lg bg-gray-50 text-xs font-medium text-gray-700 hover:bg-sky-50 hover:text-[#0070CC]">
+                  {i.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 export default function Dashboard() {
   const { ready } = useAuthGuard();
-  const { api } = useAdmin();
-  const router = useRouter();
-  const [stats, setStats] = useState({});
-  const [recent, setRecent] = useState([]);
+  const { api, adminUser, role, roleLabel } = useAdmin();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const menu = useMemo(() => menuFor(role), [role]);
 
-  useEffect(() => {
-    if (!ready) return;
-
-    (async () => {
-      setLoading(true);
-
-      const [o, p, c, cp] = await Promise.allSettled([
-        api("get", "/get_orders"),
-        api("get", "/get_products"),
-        api("get", "/get_all_customers"),
-        api("get", "/get_all_coupons"),
-      ]);
-
-      const orders = o.status === "fulfilled" ? o.value.data : null;
-      const products = p.status === "fulfilled" ? p.value.data : null;
-      const customers = c.status === "fulfilled" ? c.value.data : null;
-      const coupons = cp.status === "fulfilled" ? cp.value.data : null;
-
-      setStats({
-        orders: Array.isArray(orders?.orderList) ? orders.orderList.length : "-",
-        products: Array.isArray(products?.productList) ? products.productList.length : "-",
-        customers: Array.isArray(customers?.customers) ? customers.customers.length : "-",
-        coupons: Array.isArray(coupons?.coupons) ? coupons.coupons.length : "-",
-      });
-
-      if (Array.isArray(orders?.orderList)) {
-        setRecent(orders.orderList.slice(0, 8));
-      } else {
-        setRecent([]);
-      }
-
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const res = await api("get", "/crm_dashboard");
+      setData(res.data);
+    } catch {
+      setError("Couldn't load today's figures.");
+    } finally {
       setLoading(false);
-    })();
-  }, [ready, api]);
+    }
+  }, [api]);
+
+  useEffect(() => { if (ready) load(); }, [ready, load]);
 
   if (!ready) return null;
 
+  const tiles = data ? attentionTiles(data) : [];
+  const allClear = tiles.length > 0 && tiles.every((t) => !t.value);
+  const firstName = (adminUser?.name || "").split(" ")[0];
+  const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" });
+
   return (
     <AdminLayout title="Dashboard">
-      <Head>
-        <title>Dashboard - IHW Admin</title>
-      </Head>
+      <Head><title>Dashboard — IHW Admin</title></Head>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-        <StatCard
-          icon={FiShoppingBag}
-          label="Total Orders"
-          value={stats.orders}
-          color="bg-[#04A9FF]"
-          href="/orders"
-          loading={loading}
-        />
-        <StatCard
-          icon={FiPackage}
-          label="Total Products"
-          value={stats.products}
-          color="bg-purple-500"
-          href="/products"
-          loading={loading}
-        />
-        <StatCard
-          icon={FiUsers}
-          label="Customers"
-          value={stats.customers}
-          color="bg-emerald-500"
-          href="/customers"
-          loading={loading}
-        />
-        <StatCard
-          icon={FiGift}
-          label="Coupons"
-          value={stats.coupons}
-          color="bg-orange-500"
-          href="/coupons"
-          loading={loading}
-        />
-      </div>
-
-      <TodayVisits />
-
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <FiTrendingUp size={17} className="text-[#04A9FF]" />
-            <h2 className="text-gray-800 font-bold text-sm">Recent Orders</h2>
-          </div>
-          <button
-            onClick={() => router.push("/orders")}
-            className="text-[#04A9FF] text-sm font-semibold hover:underline"
-          >
-            View All →
-          </button>
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
+        <div>
+          <h2 className="text-gray-900 text-xl font-bold">{greeting()}{firstName ? `, ${firstName}` : ""}</h2>
+          <p className="text-gray-500 text-sm">{today} · {roleLabel}</p>
         </div>
-
-        {loading ? (
-          <div className="p-5 space-y-3">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="h-11 bg-gray-50 rounded-xl animate-pulse" />
-            ))}
-          </div>
-        ) : recent.length === 0 ? (
-          <div className="py-16 text-center text-gray-400 text-sm">No orders yet</div>
-        ) : (
-          <div>
-            {/* Desktop table - hidden on mobile */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wide font-semibold">
-                    <th className="px-5 py-3 text-left">Order</th>
-                    <th className="px-5 py-3 text-left">Customer</th>
-                    <th className="px-5 py-3 text-left">Amount</th>
-                    <th className="px-5 py-3 text-left">Status</th>
-                    <th className="px-5 py-3 text-left">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {recent.map((order) => (
-                    <tr
-                      key={order.id}
-                      onClick={() => router.push("/orders")}
-                      className="hover:bg-gray-50/70 cursor-pointer transition-colors"
-                    >
-                      <td className="px-5 py-3.5 font-mono font-bold text-gray-700">#{order.id}</td>
-                      <td className="px-5 py-3.5 font-medium text-gray-700">
-                        {getOrderCustomerName(order)}
-                      </td>
-                      <td className="px-5 py-3.5 font-semibold text-gray-800">
-                        {"\u20B9"}
-                        {getOrderAmount(order).toLocaleString("en-IN")}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <StatusBadge status={getOrderStatus(order)} />
-                      </td>
-                      <td className="px-5 py-3.5 text-gray-400 text-xs">
-                        {order.created_at
-                          ? new Date(order.created_at).toLocaleDateString("en-IN", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            })
-                          : "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile card view - shown only on mobile */}
-            <div className="lg:hidden divide-y divide-gray-50">
-              {recent.map((order) => (
-                <div
-                  key={order.id}
-                  onClick={() => router.push("/orders")}
-                  className="px-4 py-3.5 cursor-pointer active:bg-gray-50 transition-colors"
-                >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-mono font-bold text-gray-700 text-sm">#{order.id}</span>
-                    <StatusBadge status={getOrderStatus(order)} />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-600 text-sm truncate mr-3">{getOrderCustomerName(order)}</span>
-                    <span className="font-semibold text-gray-800 text-sm whitespace-nowrap">
-                      ₹{getOrderAmount(order).toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                  {order.created_at && (
-                    <p className="text-gray-400 text-xs mt-1">
-                      {new Date(order.created_at).toLocaleDateString("en-IN", {
-                        day: "2-digit", month: "short", year: "numeric",
-                      })}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <button onClick={load} disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-gray-600 bg-white border border-gray-200 hover:border-gray-300 disabled:opacity-50">
+          <FiRefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
+        </button>
       </div>
+
+      {error && (
+        <div className="flex items-center justify-between gap-3 bg-rose-50 border border-rose-100 text-rose-700 text-sm rounded-xl px-4 py-3 mb-5">
+          {error}
+          <button onClick={load} className="font-semibold underline">Try again</button>
+        </div>
+      )}
+
+      {/* Needs attention */}
+      {(loading && !data) ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-6">
+          {[...Array(4)].map((_, i) => <div key={i} className="h-[76px] bg-white rounded-2xl border border-gray-100 animate-pulse" />)}
+        </div>
+      ) : tiles.length > 0 && (
+        <section className="mb-6" aria-labelledby="attention">
+          <h3 id="attention" className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gray-400 mb-2.5">
+            Needs attention
+            {allClear && <span className="inline-flex items-center gap-1 normal-case tracking-normal font-semibold text-emerald-600"><FiCheckCircle size={12} /> All clear</span>}
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            {tiles.map((t) => <Tile key={t.key} tile={t} />)}
+          </div>
+        </section>
+      )}
+
+      {/* Today */}
+      {data && (data.sales || data.finance || data.design) && (
+        <div className="grid lg:grid-cols-2 gap-4 mb-6">
+          {data.sales && <TodayVisits visits={data.sales.visits_today} />}
+          {data.finance && <SalesSummary finance={data.finance} />}
+          {data.design && <ThemeStatus design={data.design} />}
+        </div>
+      )}
+
+      {data?.recent_orders && <div className="mb-6"><RecentOrders orders={data.recent_orders} /></div>}
+
+      {/* Shortcuts */}
+      <section aria-labelledby="shortcuts">
+        <h3 id="shortcuts" className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2.5">Your sections</h3>
+        <Shortcuts menu={menu} />
+      </section>
     </AdminLayout>
   );
 }

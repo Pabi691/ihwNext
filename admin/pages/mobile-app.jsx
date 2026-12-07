@@ -366,7 +366,7 @@ export default function MobileApp() {
           <div className="grid xl:grid-cols-[1fr_340px] gap-6 items-start">
             <div className="space-y-5 min-w-0">
               {/* Theme */}
-              <Card icon={FiDroplet} title="Theme" description="The app's colours. Festival themes switch on and off from Settings, just like the website.">
+              <Card icon={FiDroplet} title="Theme" description="The app's colours. Festival themes switch on and off from Design → Website theme, just like the website.">
                 <div className={`rounded-xl p-4 ${festival ? "bg-emerald-50" : "bg-gray-50"}`}>
                   {festival ? (
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -378,11 +378,11 @@ export default function MobileApp() {
                           ))}
                         </div>
                       </div>
-                      <Link href="/settings" className="text-xs font-semibold text-emerald-800 hover:underline">Edit in Settings →</Link>
+                      <Link href="/website-theme" className="text-xs font-semibold text-emerald-800 hover:underline">Edit in Website theme →</Link>
                     </div>
                   ) : (
                     <p className="text-sm text-gray-600">
-                      No festival theme is on right now. <Link href="/settings" className="font-semibold text-[#0070CC] hover:underline">Turn one on in Settings</Link> and the app follows it.
+                      No festival theme is on right now. <Link href="/website-theme" className="font-semibold text-[#0070CC] hover:underline">Turn one on in Website theme</Link> and the app follows it.
                     </p>
                   )}
                 </div>
