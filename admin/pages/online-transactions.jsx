@@ -39,7 +39,10 @@ function legacyRow(o) {
   const latest = [...online].sort((a, b) => b.id - a.id);
   const paid = latest.find(isPaid);
   const shown = paid || latest[0] || null;
-  const failed = !paid && shown && ["failed", "failure", "cancelled", "canceled"].includes((shown.payment_status || "").toLowerCase());
+  const cancelledOrder = /cancel/i.test(o.order_status?.status_description || "");
+  const failed = !paid && (shown
+    ? ["failed", "failure", "cancelled", "canceled"].includes((shown.payment_status || "").toLowerCase())
+    : cancelledOrder); // cancelled with no payment recorded
   const ref = (shown?.payment_reference || "").trim();
   const name = `${o.customer?.first_name || ""} ${o.customer?.last_name || ""}`.trim();
   return {
@@ -104,7 +107,9 @@ function MethodBadge({ method }) {
 // Amount, with a note when the money was not received.
 function Amount({ t, align = "right" }) {
   const paid = t.status === "success";
-  const note = paid ? null : t.status === "failed" ? "not paid" : t.recorded ? "not confirmed" : "no payment recorded";
+  const note = paid ? null
+    : !t.recorded ? "no payment recorded"
+    : t.status === "failed" ? "not paid" : "not confirmed";
   return (
     <div className={align === "right" ? "text-right" : ""}>
       <p className={paid ? "font-semibold text-gray-800" : "font-semibold text-gray-400"}>{rupees(t.amount)}</p>
