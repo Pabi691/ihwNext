@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
+import { ActivityHistory } from "@/components/ActivityFeed";
 import {
   FiArrowLeft, FiUser, FiMail, FiPhone, FiCalendar, FiMapPin,
   FiShoppingBag, FiPackage, FiClock, FiCheckCircle, FiXCircle,
@@ -370,8 +371,10 @@ function ProfileTab({ data }) {
 export default function CustomerDashboardView() {
   const router = useRouter();
   const { id } = router.query;
-  const { api } = useAdmin();
+  const { api, can } = useAdmin();
   const { ready } = useAuthGuard();
+  // History (who changed this lead) is part of the activity log: Super Admin only.
+  const tabs = can("users") ? [...TABS, "History"] : TABS;
   const [data, setData]           = useState(null);
   const [addresses, setAddresses] = useState([]);
   const [loading, setLoading]     = useState(true);
@@ -442,7 +445,7 @@ export default function CustomerDashboardView() {
         <div>
           {/* Tabs */}
           <div className="flex gap-1 bg-gray-100 rounded-xl p-1 mb-6 w-fit">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
@@ -470,6 +473,7 @@ export default function CustomerDashboardView() {
           {tab === "Cart"       && <CartTab      customerId={data?.id} api={api} />}
           {tab === "Addresses"  && <AddressesTab addresses={addresses} profileData={data} />}
           {tab === "Profile"    && <ProfileTab   data={data} />}
+          {tab === "History"    && <ActivityHistory type="lead" id={data?.id} title="Lead history" />}
         </div>
       )}
     </AdminLayout>

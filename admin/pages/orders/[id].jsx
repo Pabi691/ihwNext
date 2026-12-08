@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
+import { ActivityHistory } from "@/components/ActivityFeed";
 import { FiArrowLeft, FiPackage, FiUser, FiMapPin, FiCreditCard, FiSave, FiPrinter, FiX } from "react-icons/fi";
 import logo from "@/images/logo.png";
 import logoWhite from "@/images/logo-white.png";
@@ -570,6 +571,9 @@ export default function OrderDetails() {
                 )}
               </div>
             </div>
+
+            {/* Who changed this order (Super Admin only; renders nothing for others) */}
+            <ActivityHistory type="order" id={order?.id} />
           </div>
 
           {/* Right column */}
@@ -628,7 +632,7 @@ export default function OrderDetails() {
                         <tr key={i}>
                           <td className="px-4 py-2.5">
                             <p>{t.created_at ? new Date(t.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}</p>
-                            {t.updated_by && <p className="text-gray-400">Updated By: {t.updated_by}</p>}
+                            {t.updated_by && <p className="text-gray-400">Updated by: {t.updated_by_name || `user #${t.updated_by}`}</p>}
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">{t.full_details || "—"}</td>
                         </tr>

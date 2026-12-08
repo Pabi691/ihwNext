@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Head from "next/head";
+import Link from "next/link";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import { SECTIONS } from "@/components/permissions";
 import {
-  FiUserPlus, FiSearch, FiEdit2, FiX, FiCheckCircle, FiAlertCircle, FiEye, FiEyeOff, FiShield,
+  FiUserPlus, FiSearch, FiEdit2, FiX, FiCheckCircle, FiAlertCircle, FiEye, FiEyeOff, FiShield, FiActivity,
 } from "react-icons/fi";
 
 const AREA_LABELS = Object.fromEntries(SECTIONS.map((s) => [s.area, s.label]));
 AREA_LABELS.users = "Users & roles";
+AREA_LABELS.queue = "Live queue & appointments";
 
 const ROLE_TONES = {
   super_admin: "bg-violet-50 text-violet-700 ring-violet-200",
@@ -19,6 +21,7 @@ const ROLE_TONES = {
   design: "bg-pink-50 text-pink-700 ring-pink-200",
   finance: "bg-teal-50 text-teal-700 ring-teal-200",
   operations: "bg-orange-50 text-orange-700 ring-orange-200",
+  frontdesk: "bg-indigo-50 text-indigo-700 ring-indigo-200",
 };
 
 const EMPTY = { name: "", email: "", mobile_no: "", role: "", password: "", status: 1 };
@@ -319,7 +322,11 @@ export default function Users() {
                             ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />Active</span>
                             : <span className="inline-flex items-center gap-1 text-xs font-semibold text-gray-500"><span className="w-1.5 h-1.5 rounded-full bg-gray-400" />Off</span>}
                         </td>
-                        <td className="md:px-5 md:py-3 ml-auto md:text-right">
+                        <td className="md:px-5 md:py-3 ml-auto md:text-right whitespace-nowrap">
+                          <Link href={`/activity?user=${u.id}`} title={`Everything ${u.name} changed in the CRM`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 mr-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:border-[#04A9FF] hover:text-[#04A9FF]">
+                            <FiActivity size={12} /> Activity
+                          </Link>
                           <button onClick={() => setEditing(u)}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:border-[#04A9FF] hover:text-[#04A9FF]">
                             <FiEdit2 size={12} /> Edit

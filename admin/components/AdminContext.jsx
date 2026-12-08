@@ -13,7 +13,7 @@ export const useAdmin = () => useContext(AdminContext);
 //    answered the preflight without CORS headers and login failed.
 //  • otherwise: call Laravel directly from the browser (it allows any origin).
 const VIA_PROXY = !!process.env.NEXT_PUBLIC_API_VIA_PROXY;
-const API_BASE = VIA_PROXY ? "/api" : `${process.env.NEXT_PUBLIC_BACKEND_URL}/api`;
+export const API_BASE = VIA_PROXY ? "/api" : `${process.env.NEXT_PUBLIC_BACKEND_URL}/api`;
 // Local dev only: /images goes through that proxy so uploads land on the live CDN.
 const IMAGES_BASE = VIA_PROXY || process.env.NEXT_PUBLIC_IMAGES_VIA_PROXY ? "/api" : API_BASE;
 
@@ -134,6 +134,7 @@ export const AdminProvider = ({ children }) => {
   }, [api, setNewLeadsCountFromCustomers]);
 
   const canSales = can("sales");
+  const canQueue = can("queue");
 
   useEffect(() => {
     if (!adminToken || !canSales) return;
@@ -159,12 +160,15 @@ export const AdminProvider = ({ children }) => {
   }, [api]);
 
   useEffect(() => {
-    if (!adminToken || !canSales) return;
-    const refresh = () => { refreshAppointmentsCount(); refreshEnquiriesCount(); };
+    if (!adminToken || !(canSales || canQueue)) return;
+    const refresh = () => {
+      refreshAppointmentsCount();
+      if (canSales) refreshEnquiriesCount();
+    };
     refresh();
     const timer = setInterval(refresh, 60000);
     return () => clearInterval(timer);
-  }, [adminToken, canSales, refreshAppointmentsCount, refreshEnquiriesCount]);
+  }, [adminToken, canSales, canQueue, refreshAppointmentsCount, refreshEnquiriesCount]);
 
   return (
     <AdminContext.Provider value={{

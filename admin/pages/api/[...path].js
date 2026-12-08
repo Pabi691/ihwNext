@@ -68,6 +68,13 @@ export default async function handler(req, res) {
   if (!headers["user-agent"] || /^node/i.test(headers["user-agent"])) {
     headers["user-agent"] = BROWSER_UA;
   }
+  // Pass on who is calling (standard proxy hop), so the CRM activity log shows
+  // the staff member's address rather than this server's.
+  const peer = req.socket?.remoteAddress;
+  if (peer) {
+    const prior = headers["x-forwarded-for"];
+    headers["x-forwarded-for"] = prior ? `${prior}, ${peer}` : peer;
+  }
 
   const hasBody = req.method && !["GET", "HEAD"].includes(req.method);
 

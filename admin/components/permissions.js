@@ -9,13 +9,14 @@ import {
   FiCheckCircle, FiRotateCcw, FiCreditCard, FiAlertCircle, FiPackage, FiPlus, FiBarChart2,
   FiAward, FiDroplet, FiMaximize2, FiFileText, FiBookOpen, FiStar, FiMapPin, FiCode,
   FiZap, FiImage, FiFolder, FiSmartphone, FiShield, FiTrendingUp, FiDollarSign, FiSearch, FiPenTool,
-  FiInbox, FiSliders,
+  FiInbox, FiSliders, FiList, FiActivity,
 } from "react-icons/fi";
 
 export const ROLES = {
-  super_admin: { label: "Super Admin", areas: ["sales", "orders", "finance", "products", "seo", "design", "users"] },
-  manager:     { label: "Manager", areas: ["sales", "orders", "finance", "products", "seo", "design"] },
-  sales:       { label: "Sales & Leads team", areas: ["sales", "orders"] },
+  super_admin: { label: "Super Admin", areas: ["sales", "queue", "orders", "finance", "products", "seo", "design", "users"] },
+  manager:     { label: "Manager", areas: ["sales", "queue", "orders", "finance", "products", "seo", "design"] },
+  sales:       { label: "Sales & Leads team", areas: ["sales", "queue", "orders"] },
+  frontdesk:   { label: "Front desk (branch)", areas: ["queue"] },
   seo:         { label: "SEO & Content team", areas: ["seo"] },
   design:      { label: "Design team", areas: ["design"] },
   finance:     { label: "Finance team", areas: ["finance", "orders"] },
@@ -44,7 +45,8 @@ export const SECTIONS = [
     items: [
       { href: "/customers", label: "Leads", icon: FiUsers, badge: "leads" },
       { href: "/enquiries", label: "Enquiries", icon: FiInbox, badge: "enquiries" },
-      { href: "/appointments", label: "Appointments", icon: FiCalendar, badge: "appointments" },
+      { href: "/queue", label: "Live queue", icon: FiList, areas: ["sales", "queue"] },
+      { href: "/appointments", label: "Appointments", icon: FiCalendar, badge: "appointments", areas: ["sales", "queue"] },
       { href: "/coupons", label: "Coupons", icon: FiGift },
       { href: "/sale-banner", label: "Sale banner", icon: FiTag },
     ],
@@ -103,6 +105,7 @@ export const SECTIONS = [
     id: "admin", label: "Administration", icon: FiShield, area: "users",
     items: [
       { href: "/users", label: "Users & roles", icon: FiShield },
+      { href: "/activity", label: "Activity log", icon: FiActivity },
     ],
   },
 ];

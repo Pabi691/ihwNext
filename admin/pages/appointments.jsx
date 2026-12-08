@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Head from "next/head";
+import Link from "next/link";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import {
   BRANCHES, STATUSES, statusInfo, formatDay, relativeDay, todayInIndia,
 } from "@/components/mobileApp";
+import { TICKET_STATES } from "@/components/queue";
 import {
   FiCalendar, FiClock, FiDownload, FiEdit3, FiMessageCircle, FiPhone, FiRefreshCw,
   FiSearch, FiX, FiCheckCircle, FiAlertCircle, FiInbox, FiChevronLeft, FiChevronRight, FiSmartphone,
+  FiUserPlus, FiList,
 } from "react-icons/fi";
 
 const VIEWS = [
@@ -70,6 +73,24 @@ function DayCell({ ymd }) {
     </div>
   );
 }
+
+// The booking's token at the branch, once the customer has checked in.
+function QueueChip({ q }) {
+  if (!q) return null;
+  const s = TICKET_STATES[q.status] || TICKET_STATES.waiting;
+  const today = q.queue_date === todayInIndia();
+  return (
+    <Link href="/queue" title="Open the live queue"
+      className={`inline-flex items-center gap-1.5 mt-1.5 px-2 py-0.5 rounded-lg text-[11px] font-semibold ring-1 hover:underline ${s.chip}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
+      Token {q.token} · {s.label}{q.status === "serving" && q.counter ? ` (${q.counter})` : ""}{today ? "" : ` · ${formatDay(q.queue_date)}`}
+    </Link>
+  );
+}
+
+/** Today's open booking with no token yet: the customer can be checked in. */
+const canCheckIn = (a) => a.visit_date === todayInIndia() && ["new", "confirmed", "no_show"].includes(a.status)
+  && !(a.queue && a.queue.queue_date === todayInIndia() && ["waiting", "serving", "done"].includes(a.queue.status));
 
 function ContactButtons({ a }) {
   return (
@@ -273,6 +294,20 @@ export default function Appointments() {
     }
   };
 
+  const checkIn = async (a) => {
+    setSavingId(a.id);
+    try {
+      const res = await api("post", "/queue/checkin", { branch: a.branch_id, appointment_id: a.id });
+      setToast({ ok: true, text: `${res.data?.message || "Token given."} See it in Live queue.` });
+      refreshAppointmentsCount?.();
+      load({ quiet: true });
+    } catch (e) {
+      setToast({ ok: false, text: e?.response?.data?.message || "Couldn't check in. Try again." });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const exportCsv = async () => {
     setExporting(true);
     try {
@@ -317,6 +352,10 @@ export default function Appointments() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link href="/queue"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#04A9FF] text-sm font-semibold text-white hover:bg-[#0396e3] shadow-sm">
+            <FiList size={14} /> Live queue
+          </Link>
           <button onClick={() => load()} title="Refresh"
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-600 hover:border-[#04A9FF] hover:text-[#04A9FF]">
             <FiRefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
@@ -435,6 +474,7 @@ export default function Appointments() {
                       <td className="px-4 py-3 align-top">
                         <StatusSelect value={a.status} disabled={savingId === a.id} onChange={(s) => update(a, { status: s })} />
                         {a.cancelled_by === "customer" && <p className="text-[11px] text-gray-400 mt-1">Cancelled in the app</p>}
+                        <div><QueueChip q={a.queue} /></div>
                       </td>
                       <td className="px-4 py-3 align-top max-w-[260px]">
                         {a.note && <p className="text-gray-700 text-xs line-clamp-2" title={a.note}>“{a.note}”</p>}
@@ -443,6 +483,12 @@ export default function Appointments() {
                       </td>
                       <td className="px-4 py-3 align-top">
                         <div className="flex items-center justify-end gap-1.5">
+                          {canCheckIn(a) && (
+                            <button onClick={() => checkIn(a)} disabled={savingId === a.id} title="Customer is here: give a queue token"
+                              className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#04A9FF] text-white text-xs font-semibold hover:bg-[#0396e3] disabled:opacity-60">
+                              <FiUserPlus size={13} /> Check in
+                            </button>
+                          )}
                           <ContactButtons a={a} />
                           <button onClick={() => setEditing(a)} title="Edit"
                             className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:border-[#04A9FF] hover:text-[#04A9FF]">
@@ -472,6 +518,13 @@ export default function Appointments() {
                     <span className="font-mono">+91 {a.phone}</span>
                   </div>
                   {a.note && <p className="text-gray-700 text-xs mt-2">“{a.note}”</p>}
+                  <QueueChip q={a.queue} />
+                  {canCheckIn(a) && (
+                    <button onClick={() => checkIn(a)} disabled={savingId === a.id}
+                      className="mt-2 w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#04A9FF] text-white text-sm font-semibold disabled:opacity-60">
+                      <FiUserPlus size={14} /> Customer is here: check in
+                    </button>
+                  )}
                   <div className="flex items-center justify-between mt-3">
                     <StatusSelect value={a.status} disabled={savingId === a.id} onChange={(s) => update(a, { status: s })} />
                     <div className="flex items-center gap-1.5">
