@@ -126,7 +126,7 @@ export function DayGroups({ entries, ...rowProps }) {
     <div>
       {groups.map((g) => (
         <section key={g.key}>
-          <h3 className="sticky top-0 z-[1] bg-gray-50/95 backdrop-blur px-4 py-2 text-xs font-bold uppercase tracking-wider text-gray-500 border-y border-gray-100">
+          <h3 className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] lg:top-16 z-[1] bg-gray-50/95 backdrop-blur px-4 py-2 text-xs font-bold uppercase tracking-wider text-gray-500 border-y border-gray-100">
             {dayHeading(g.key)} <span className="text-gray-400 font-semibold normal-case tracking-normal">· {g.items.length} {g.items.length === 1 ? "entry" : "entries"}</span>
           </h3>
           <ul className="divide-y divide-gray-100">

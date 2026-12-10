@@ -412,7 +412,7 @@ export function MediaBrowser({ api, mode = "manage", pageKey = "media", selectLa
           // Capped to the visible height (minus the admin header and page padding)
           // so its fields scroll inside the panel instead of running off-screen.
           <aside className={`lg:w-80 flex-shrink-0 ${
-            fill ? "overflow-y-auto" : "lg:sticky lg:top-0 self-start lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto"
+            fill ? "overflow-y-auto" : "lg:sticky lg:top-20 self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
           }`}>
             <MediaDetails
               key={selected.id}

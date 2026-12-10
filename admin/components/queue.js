@@ -118,13 +118,15 @@ export function spokenToken(token) {
 }
 
 const ANNOUNCE = {
-  "en-IN": (token, room) => `Token number ${token}, please go to ${room}.`,
-  "hi-IN": (token, room) => `टोकन नंबर ${token}, कृपया ${room} पर आइए।`,
-  "bn-IN": (token, room) => `টোকেন নম্বর ${token}, অনুগ্রহ করে ${room}-এ আসুন।`,
+  "en-IN": (token, room, name) => `Token number ${token}${name ? `, ${name}` : ""}, please go to ${room}.`,
+  "hi-IN": (token, room, name) => `टोकन नंबर ${token}${name ? `, ${name}` : ""}, कृपया ${room} पर आइए।`,
+  "bn-IN": (token, room, name) => `টোকেন নম্বর ${token}${name ? `, ${name}` : ""}, অনুগ্রহ করে ${room}-এ আসুন।`,
 };
 
-export function announcement(lang, token, room) {
-  return (ANNOUNCE[lang] || ANNOUNCE["en-IN"])(spokenToken(token), room || "the front desk");
+/** "Token number 4, Rahul, please go to Room 1." The name is optional ("Rahul S." is read as "Rahul S"). */
+export function announcement(lang, token, room, name) {
+  const who = String(name || "").replace(/\./g, "").trim();
+  return (ANNOUNCE[lang] || ANNOUNCE["en-IN"])(spokenToken(token), room || "the front desk", who);
 }
 
 /** Two soft tones, like a bank or clinic queue. Needs an AudioContext started by a tap. */
@@ -160,8 +162,33 @@ export function speak(text, lang) {
     u.rate = 0.92;
     const timer = setTimeout(resolve, 9000);
     u.onend = u.onerror = () => { clearTimeout(timer); resolve(); };
+    if (synth.paused) synth.resume(); // Chrome sometimes leaves the voice paused after the tab was hidden
     synth.speak(u);
   });
+}
+
+/**
+ * Chime + voice on the staff computer when they call someone, one
+ * announcement after another. `prime()` must run inside the click (browsers
+ * only allow sound after one); `say()` can run once the server has answered.
+ */
+export function createAnnouncer() {
+  let ctx = null;
+  let chain = Promise.resolve();
+  return {
+    prime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!ctx && Ctx) ctx = new Ctx();
+        if (ctx && ctx.state === "suspended") ctx.resume();
+        window.speechSynthesis?.getVoices(); // starts loading the voices
+      } catch {}
+    },
+    say(text, lang = "en-IN") {
+      chain = chain.then(() => chime(ctx)).then(() => speak(text, lang)).catch(() => {});
+      return chain;
+    },
+  };
 }
 
 // ---- printed token slip ---------------------------------------------------------------

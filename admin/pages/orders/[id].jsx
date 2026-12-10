@@ -164,7 +164,7 @@ function InvoiceModal({ order, onClose }) {
             </button>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="ihw-light flex-1 overflow-y-auto p-6 bg-white rounded-b-2xl">
           <div ref={printRef} style={{ fontFamily: "Arial, sans-serif", fontSize: "11px", color: "#000" }}>
             {/* Header */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>

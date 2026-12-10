@@ -633,7 +633,7 @@ function FestivalPreview({ fest }) {
   const accentLitHex = lightenHex(p["--rb-accent"], 0.12);
 
   return (
-    <div className="w-[320px]">
+    <div className="ihw-light w-[320px]">
       <div className="rounded-[30px] border-[3px] border-gray-900 bg-gray-900 shadow-xl overflow-hidden">
         <div
           className="h-[600px] overflow-y-auto bg-white rounded-b-[26px]"
@@ -1938,7 +1938,7 @@ export default function SiteSettings({ parts, title, intro, saveLabel = "Save" }
 
                 {/* ---- live preview ---- */}
                 <div>
-                  <div className="lg:sticky lg:top-6">
+                  <div className="lg:sticky lg:top-20">
                     <label className={L}>Live preview</label>
                     <FestivalPreview fest={fest} />
                   </div>

@@ -77,7 +77,7 @@ function EditorToolbar({ editor, onLink, onInsertImage }) {
   const canLink = !editor.state.selection.empty || editor.isActive("link");
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 px-3 py-2 border-b border-gray-200 bg-gray-50 rounded-t-xl sticky top-0 z-10">
+    <div className="flex flex-wrap items-center gap-0.5 px-3 py-2 border-b border-gray-200 bg-gray-50 rounded-t-xl sticky top-[calc(3.5rem+env(safe-area-inset-top))] lg:top-16 z-10">
       {/* History */}
       <ToolBtn onClick={() => editor.chain().focus().undo().run()} title="Undo (Ctrl+Z)">
         <FiRotateCcw size={13} />

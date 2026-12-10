@@ -5,12 +5,12 @@
 // only decides what the menu shows and which pages show "no access".
 
 import {
-  FiGrid, FiUsers, FiCalendar, FiGift, FiTag, FiShoppingBag, FiBox, FiNavigation, FiTruck,
-  FiCheckCircle, FiRotateCcw, FiCreditCard, FiAlertCircle, FiPackage, FiPlus, FiBarChart2,
-  FiAward, FiDroplet, FiMaximize2, FiFileText, FiBookOpen, FiStar, FiMapPin, FiCode,
-  FiZap, FiImage, FiFolder, FiSmartphone, FiShield, FiTrendingUp, FiDollarSign, FiSearch, FiPenTool,
-  FiInbox, FiSliders, FiList, FiActivity,
-} from "react-icons/fi";
+  LuLayoutDashboard, LuTrendingUp, LuUsers, LuMail, LuRadio, LuCalendar, LuMegaphone,
+  LuShoppingBag, LuPackage, LuClock, LuTruck, LuSend, LuCircleCheck, LuRotateCcw, LuIndianRupee,
+  LuCreditCard, LuBox, LuPlus, LuChartColumn, LuLayers, LuTag, LuPalette, LuRuler, LuSettings,
+  LuGlobe, LuFileText, LuBookOpen, LuStar, LuMapPin, LuCodeXml, LuSparkles, LuImage, LuSmartphone,
+  LuShield, LuActivity, LuBadgePercent, LuTicketPercent,
+} from "react-icons/lu";
 
 export const ROLES = {
   super_admin: { label: "Super Admin", areas: ["sales", "queue", "orders", "finance", "products", "seo", "design", "users"] },
@@ -39,78 +39,93 @@ export const roleLabel = (role) => ROLES[effectiveRole(role)]?.label || role || 
 // ---- menu --------------------------------------------------------------------
 // Each section has an area; an item may list `areas` when several teams use it.
 
+// `open`: expanded in the sidebar the first time (the user's choice is kept).
+// `short`: the name in the phone tab bar, where there is little room.
 export const SECTIONS = [
   {
-    id: "sales", label: "Sales & Leads", icon: FiTrendingUp, area: "sales",
+    id: "sales", label: "Sales & Leads", icon: LuTrendingUp, area: "sales", open: true,
     items: [
-      { href: "/customers", label: "Leads", icon: FiUsers, badge: "leads" },
-      { href: "/enquiries", label: "Enquiries", icon: FiInbox, badge: "enquiries" },
-      { href: "/queue", label: "Live queue", icon: FiList, areas: ["sales", "queue"] },
-      { href: "/appointments", label: "Appointments", icon: FiCalendar, badge: "appointments", areas: ["sales", "queue"] },
-      { href: "/coupons", label: "Coupons", icon: FiGift },
-      { href: "/sale-banner", label: "Sale banner", icon: FiTag },
+      { href: "/customers", label: "Leads", icon: LuUsers, badge: "leads" },
+      { href: "/enquiries", label: "Enquiries", icon: LuMail, badge: "enquiries" },
+      { href: "/queue", label: "Live queue", icon: LuRadio, areas: ["sales", "queue"], short: "Queue" },
+      { href: "/appointments", label: "Appointments", icon: LuCalendar, badge: "appointments", areas: ["sales", "queue"], short: "Visits" },
     ],
   },
   {
-    id: "orders", label: "Orders", icon: FiShoppingBag, area: "orders",
+    id: "orders", label: "Orders", icon: LuShoppingBag, area: "orders", open: true,
     items: [
-      { href: "/orders", label: "All orders", icon: FiShoppingBag },
-      { href: "/process-orders", label: "To process", icon: FiBox },
-      { href: "/assigned-for-delivery", label: "Out for delivery", icon: FiNavigation },
-      { href: "/shipped-orders", label: "Shipped", icon: FiTruck },
-      { href: "/delivered-orders", label: "Delivered", icon: FiCheckCircle },
-      { href: "/return-orders", label: "Returns", icon: FiRotateCcw },
+      { href: "/orders", label: "All orders", icon: LuPackage, short: "Orders" },
+      { href: "/process-orders", label: "To process", icon: LuClock, short: "Dispatch" },
+      { href: "/assigned-for-delivery", label: "Out for delivery", icon: LuTruck },
+      { href: "/shipped-orders", label: "Shipped", icon: LuSend },
+      { href: "/delivered-orders", label: "Delivered", icon: LuCircleCheck },
+      { href: "/return-orders", label: "Returns", icon: LuRotateCcw },
     ],
   },
   {
-    id: "finance", label: "Finance", icon: FiDollarSign, area: "finance",
+    id: "finance", label: "Finance", icon: LuIndianRupee, area: "finance",
     items: [
-      { href: "/online-transactions", label: "Payments", icon: FiCreditCard },
-      { href: "/pending-refunds", label: "Refunds", icon: FiAlertCircle },
+      { href: "/online-transactions", label: "Payments", icon: LuCreditCard },
+      { href: "/pending-refunds", label: "Refunds", icon: LuRotateCcw },
     ],
   },
   {
-    id: "products", label: "Products", icon: FiPackage, area: "products",
+    id: "products", label: "Products", icon: LuBox, area: "products",
     items: [
-      { href: "/products", label: "All products", icon: FiPackage, exact: true },
-      { href: "/products/create", label: "Add product", icon: FiPlus },
-      { href: "/stock", label: "Stock", icon: FiBarChart2 },
-      { href: "/categories", label: "Categories", icon: FiTag },
-      { href: "/brands", label: "Brands", icon: FiAward },
-      { href: "/colors", label: "Colours", icon: FiDroplet },
-      { href: "/sizes", label: "Sizes", icon: FiMaximize2 },
-      { href: "/shop-display", label: "Shop settings", icon: FiSliders },
+      { href: "/products", label: "All products", icon: LuPackage, exact: true, short: "Products" },
+      { href: "/products/create", label: "Add product", icon: LuPlus },
+      { href: "/stock", label: "Stock", icon: LuChartColumn },
+      { href: "/categories", label: "Categories", icon: LuLayers },
+      { href: "/brands", label: "Brands", icon: LuTag },
+      { href: "/colors", label: "Colours", icon: LuPalette },
+      { href: "/sizes", label: "Sizes", icon: LuRuler },
+      { href: "/shop-display", label: "Shop settings", icon: LuSettings },
     ],
   },
   {
-    id: "seo", label: "SEO & Content", icon: FiSearch, area: "seo",
+    // Its own menu group, but the same access as Sales & Leads: the backend
+    // checks the "sales" area for coupons and the sale_* settings.
+    id: "marketing", label: "Marketing", icon: LuBadgePercent, area: "sales",
     items: [
-      { href: "/pages", label: "Pages & SEO", icon: FiFileText },
-      { href: "/blogs", label: "Blog", icon: FiBookOpen },
-      { href: "/reviews", label: "Product reviews", icon: FiStar },
-      { href: "/gmb-reviews", label: "Google reviews", icon: FiMapPin },
-      { href: "/tracking-code", label: "Tracking code", icon: FiCode },
+      { href: "/coupons", label: "Coupons", icon: LuTicketPercent },
+      { href: "/sale-banner", label: "Sale banner", icon: LuMegaphone },
     ],
   },
   {
-    id: "design", label: "Design", icon: FiPenTool, area: "design",
+    id: "seo", label: "SEO & Content", icon: LuGlobe, area: "seo",
     items: [
-      { href: "/website-theme", label: "Website theme", icon: FiZap },
-      { href: "/transformations", label: "Transformations", icon: FiImage },
-      { href: "/media", label: "Media library", icon: FiFolder, areas: ["design", "seo", "products"] },
-      { href: "/mobile-app", label: "Mobile app", icon: FiSmartphone },
+      { href: "/pages", label: "Pages & SEO", icon: LuFileText, short: "Pages" },
+      { href: "/blogs", label: "Blog", icon: LuBookOpen },
+      { href: "/reviews", label: "Product reviews", icon: LuStar, short: "Reviews" },
+      { href: "/gmb-reviews", label: "Google reviews", icon: LuMapPin },
+      { href: "/tracking-code", label: "Tracking code", icon: LuCodeXml },
     ],
   },
   {
-    id: "admin", label: "Administration", icon: FiShield, area: "users",
+    id: "design", label: "Design", icon: LuSparkles, area: "design",
     items: [
-      { href: "/users", label: "Users & roles", icon: FiShield },
-      { href: "/activity", label: "Activity log", icon: FiActivity },
+      { href: "/website-theme", label: "Website theme", icon: LuPalette, short: "Theme" },
+      { href: "/transformations", label: "Transformations", icon: LuSparkles },
+      { href: "/media", label: "Media library", icon: LuImage, areas: ["design", "seo", "products"], short: "Media" },
+      { href: "/mobile-app", label: "Mobile app", icon: LuSmartphone, short: "App" },
+    ],
+  },
+  {
+    id: "admin", label: "Administration", icon: LuShield, area: "users",
+    items: [
+      { href: "/users", label: "Users & roles", icon: LuUsers, short: "Users" },
+      { href: "/activity", label: "Activity log", icon: LuActivity, short: "Activity" },
     ],
   },
 ];
 
-export const DASHBOARD = { href: "/", label: "Dashboard", icon: FiGrid };
+export const DASHBOARD = { href: "/", label: "Dashboard", icon: LuLayoutDashboard, short: "Home" };
+
+// Phone tab bar: Home, the first three of these the role may open, then Menu.
+export const TAB_PRIORITY = [
+  "/customers", "/queue", "/orders", "/appointments", "/process-orders", "/online-transactions",
+  "/products", "/stock", "/pages", "/reviews", "/website-theme", "/media", "/users",
+];
 
 const itemAreas = (section, item) => item.areas || [section.area];
 

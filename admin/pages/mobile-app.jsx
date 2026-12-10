@@ -146,7 +146,7 @@ function PhonePreview({ config, festival, labels, dark }) {
   const sections = config.home_sections.filter((s) => s.enabled);
 
   return (
-    <div className="mx-auto w-[300px] rounded-[44px] bg-slate-900 p-3 shadow-2xl ring-1 ring-black/10">
+    <div className="ihw-light mx-auto w-[300px] rounded-[44px] bg-slate-900 p-3 shadow-2xl ring-1 ring-black/10">
       <div className="relative h-[600px] rounded-[34px] overflow-hidden" style={{ background: bg }}>
         <div className="h-7 flex items-center justify-between px-6 text-[10px] font-semibold" style={{ color: text }}>
           <span>9:41</span><span className="w-16 h-4 rounded-full bg-black/90" /><span>100%</span>
@@ -342,7 +342,7 @@ export default function MobileApp() {
         </div>
       ) : (
         <>
-          <div className="sticky -top-3 lg:-top-6 z-20 -mx-3 lg:-mx-6 px-3 lg:px-6 py-3 mb-5 bg-gray-50/90 backdrop-blur border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] lg:top-16 z-20 -mx-3.5 sm:-mx-5 lg:-mx-8 px-3.5 sm:px-5 lg:px-8 py-3 mb-5 bg-gray-50/90 backdrop-blur border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-gray-900 text-lg font-bold flex items-center gap-2"><FiSmartphone size={18} /> Mobile App</h2>
               <p className="text-gray-500 text-xs">
@@ -567,7 +567,7 @@ export default function MobileApp() {
             </div>
 
             {/* Preview */}
-            <aside className="xl:sticky xl:top-24">
+            <aside className="xl:sticky xl:top-36">
               <div className="flex items-center justify-between mb-3">
                 <p className="text-sm font-bold text-gray-800">Preview</p>
                 <div className="inline-flex p-0.5 bg-gray-100 rounded-lg">
