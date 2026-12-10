@@ -59,6 +59,65 @@ const lineOf = (t) => t.line
   || (t.service_id === "consultation" || (!t.service_id && /consult/i.test(t.service_name || "")) ? "consult" : "service");
 const SERVICE_ONLY = SERVICES.filter((s) => s.id !== "consultation");
 
+// ---- where each customer is in their visit ------------------------------------------
+// Shown on every card, also with one shared line: after a consultation the
+// customer now waits for a service, not for another consultation.
+
+const consultedOf = (t) => !!t.consulted_at || t.consult_outcome === "service";
+
+function stageOf(t) {
+  const consult = lineOf(t) === "consult";
+  if (t.status === "serving") return { line: consult ? "consult" : "service", label: consult ? "In consultation" : "In service", live: true };
+  if (t.status === "waiting") return { line: consult ? "consult" : "service", label: consult ? "Waiting for consultation" : "Waiting for service" };
+  return null;
+}
+
+/** "✓ Consultation → ● Waiting for service": the steps done today, then where they are now. */
+function Progress({ t }) {
+  const stage = stageOf(t);
+  if (!stage) return null;
+  const L = LINES[stage.line];
+  const consultDone = stage.line === "service" && consultedOf(t);
+  return (
+    <span className="inline-flex items-center gap-1 flex-wrap" aria-label={`${consultDone ? "Consultation done. " : ""}${stage.label}`}>
+      {consultDone && (
+        <>
+          <span title={t.consulted_by ? `Consultation with ${t.consulted_by}` : "Consultation done"}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-gray-50 text-gray-500 ring-1 ring-gray-200">
+            <FiCheck size={10} /> Consultation
+          </span>
+          <FiChevronRight size={11} className="text-gray-400" aria-hidden="true" />
+        </>
+      )}
+      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold ring-1 ${L.chip}`}>
+        <span className={`w-1.5 h-1.5 rounded-full ${L.dot} ${stage.live ? "animate-pulse" : ""}`} aria-hidden="true" /> {stage.label}
+      </span>
+    </span>
+  );
+}
+
+/** Service buttons; "Other" asks for the name, so a new service can be written in. */
+function ServiceChoice({ value, onChange, other, onOther, options = SERVICE_ONLY }) {
+  return (
+    <>
+      <ServicePicker options={options} value={value} onChange={onChange} />
+      {value === "other" && (
+        <input autoFocus value={other} maxLength={120} onChange={(e) => onOther(e.target.value)}
+          placeholder="Name of the service, e.g. Scalp treatment" aria-label="Name of the service" className={`${input} mt-2`} />
+      )}
+    </>
+  );
+}
+
+/** { service_id, service_name } for the choice, or null when "Other" has no name yet. */
+function chosenService(id, other) {
+  const s = SERVICES.find((x) => x.id === id);
+  if (!s) return null;
+  if (s.id !== "other") return { service_id: s.id, service_name: s.name };
+  const name = other.trim();
+  return name.length >= 2 ? { service_id: "other", service_name: name } : null;
+}
+
 function LineChip({ line, label }) {
   const L = LINES[line];
   if (!L) return null;
@@ -262,7 +321,7 @@ async function copyText(text) {
 
 // ---- waiting list -----------------------------------------------------------------
 
-function WaitingCard({ t, last, now, settings, desk, readOnly, busy, flash, bName, split, onAct, onCall, onEdit, onToast }) {
+function WaitingCard({ t, last, now, settings, desk, readOnly, busy, flash, bName, callBlock, onAct, onCall, onEdit, onToast }) {
   const waited = minutesSince(t.queued_at || t.checked_in_at, now);
   const isBusy = busy && busy.startsWith(`${t.id}:`);
   return (
@@ -272,15 +331,10 @@ function WaitingCard({ t, last, now, settings, desk, readOnly, busy, flash, bNam
         <div className="flex items-center gap-1.5 flex-wrap">
           <p className="font-semibold text-gray-900 truncate max-w-full">{t.customer_name}</p>
           {t.priority && <PriorityChip />}
-          {split && <LineChip line={lineOf(t)} />}
-          {t.consult_outcome === "service" && (
-            <span title="Had the consultation and chose this service" className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200">
-              <FiCheck size={10} /> Consulted
-            </span>
-          )}
           <SourceChip t={t} />
         </div>
-        <p className="text-gray-500 text-xs truncate mt-0.5">
+        <div className="mt-1"><Progress t={t} /></div>
+        <p className="text-gray-500 text-xs truncate mt-1">
           {t.service_name}{t.phone && <> · <span className="font-mono">+91 {t.phone}</span></>}
         </p>
         <div className="flex items-center gap-2 flex-wrap mt-1.5">
@@ -292,7 +346,7 @@ function WaitingCard({ t, last, now, settings, desk, readOnly, busy, flash, bNam
       </div>
       {!readOnly && (
         <div className="flex flex-col items-end gap-1.5 shrink-0">
-          <button onClick={() => onCall(t)} disabled={!desk || !!busy} title={`Call ${t.token} to ${desk}`}
+          <button onClick={() => onCall(t)} disabled={!!callBlock || !!busy} title={callBlock || `Call ${t.token} to ${desk}`}
             className={`${btn.primary} px-3 py-1.5 text-xs`}>
             <FiBell size={13} /> {isBusy ? "…" : "Call"}
           </button>
@@ -337,13 +391,19 @@ function RoomCard({ counter, kind, split, tickets, mine, now, readOnly, busy, wa
         </span>
       </div>
 
+      {tickets.length > 1 && !readOnly && (
+        <p className="mt-3 rounded-lg bg-amber-50 ring-1 ring-amber-200 text-amber-800 text-xs font-semibold px-2.5 py-1.5 flex items-start gap-1.5">
+          <FiAlertTriangle size={13} className="shrink-0 mt-px" /> {tickets.length} customers in one room. Tap Done (or Back to the waiting line) for all but one.
+        </p>
+      )}
       {tickets.map((t) => (
         <div key={t.id} className="mt-3">
           <div className="flex items-start gap-3">
             <TokenBox token={t.token} tone="sky" />
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-gray-900 truncate">{t.customer_name}</p>
-              <p className="text-gray-500 text-xs truncate">{t.service_name}</p>
+              <div className="mt-0.5"><Progress t={t} /></div>
+              <p className="text-gray-500 text-xs truncate mt-1">{t.service_name}</p>
               <p className="text-gray-500 text-xs mt-1 flex items-center gap-1">
                 <FiClock size={11} /> {readOnly ? `Called at ${fmtTime(t.called_at)}` : `${fmtMinutes(minutesSince(t.called_at, now))} in room`}
                 {t.call_count > 1 && <span className="text-gray-400"> · called {t.call_count}×</span>}
@@ -368,7 +428,7 @@ function RoomCard({ counter, kind, split, tickets, mine, now, readOnly, busy, wa
               </button>
               <Menu items={[
                 { icon: FiUserX, label: "Not here (didn't come)", onClick: () => onAct(t, "skip", {}, { undo: { to: "serving" } }) },
-                !canFinishConsult(t) && { icon: FiChevronRight, label: "Next step: another service", onClick: () => onNextStep(t) },
+                !canFinishConsult(t) && { icon: FiChevronRight, label: lineOf(t) === "consult" ? "Next step: wait for a service" : "Next step: another service", onClick: () => onNextStep(t) },
                 { icon: FiRotateCcw, label: "Back to the waiting line", onClick: () => onAct(t, "requeue", { position: "front" }) },
                 { divider: true },
                 t.phone && { icon: FiMessageCircle, label: "WhatsApp: it's your turn", href: waLink(t.phone, waMessages.now(t, bName)) },
@@ -394,7 +454,7 @@ function RoomCard({ counter, kind, split, tickets, mine, now, readOnly, busy, wa
 
 // ---- finished ----------------------------------------------------------------------
 
-function FinishedList({ tickets, readOnly, busy, onAct }) {
+function FinishedList({ tickets, readOnly, busy, onAct, onNextStep }) {
   const [view, setView] = useState("done");
   const groups = {
     done: tickets.filter((t) => t.status === "done"),
@@ -446,6 +506,7 @@ function FinishedList({ tickets, readOnly, busy, onAct }) {
                   </button>
                 ) : (
                   <Menu label="More" items={[
+                    { icon: FiChevronRight, label: "Wants a service now…", onClick: () => onNextStep(t) },
                     { icon: FiRotateCcw, label: "Back to the waiting line", onClick: () => onAct(t, "requeue", { position: "front" }) },
                   ]} />
                 )
@@ -744,18 +805,23 @@ function EditDialog({ ticket, onClose, onSave, saving }) {
 }
 
 function NextStepDialog({ ticket, onClose, onSave, saving }) {
-  const [service, setService] = useState(ticket.service_id === "consultation" ? "hair-patch" : "servicing");
+  const [service, setService] = useState(ticket.service_id === "consultation" || ticket.service_id === "servicing" ? "hair-patch" : "servicing");
+  const [other, setOther] = useState("");
   const [position, setPosition] = useState("front");
+  const chosen = chosenService(service, other);
+  const finishedWhat = ticket.status === "done" ? `finished ${ticket.service_name || "earlier"}` : `now ${ticket.service_name || "with you"}`;
   return (
-    <Modal title={`Next step for ${ticket.token}`} subtitle={`${ticket.customer_name} · finished ${ticket.service_name || "this step"}`} onClose={onClose}
+    <Modal title={`Next step for ${ticket.token}`} subtitle={`${ticket.customer_name} · ${finishedWhat}`} onClose={onClose}
       footer={<>
         <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-100">Cancel</button>
-        <button disabled={saving} onClick={() => { const s = SERVICES.find((x) => x.id === service); onSave({ service_id: s.id, service_name: s.name, position }); }}
-          className={`${btn.primary} px-5 py-2.5 text-sm`}>{saving ? "Saving…" : "Send to the waiting line"}</button>
+        <button disabled={saving || !chosen} onClick={() => onSave({ ...chosen, position })}
+          className={`${btn.primary} px-5 py-2.5 text-sm`}>{saving ? "Saving…" : "Wait for this service"}</button>
       </>}>
-      <p className="text-sm text-gray-600 mb-3">The customer keeps token <b>{ticket.token}</b> and waits to be called for the next service.</p>
+      <p className="text-sm text-gray-600 mb-3">
+        The customer keeps token <b>{ticket.token}</b>. Their status becomes <b>Waiting for service</b> and the next free room calls them.
+      </p>
       <span className="text-xs font-semibold text-gray-600">Next service</span>
-      <div className="mt-1.5 mb-4"><ServicePicker value={service} onChange={setService} /></div>
+      <div className="mt-1.5 mb-4"><ServiceChoice value={service} onChange={setService} other={other} onOther={setOther} /></div>
       <span className="text-xs font-semibold text-gray-600">Place in line</span>
       <div className="grid sm:grid-cols-2 gap-2 mt-1.5">
         {[["front", "First in line", "They've already waited today."], ["back", "End of the line", "Behind everyone waiting now."]].map(([id, label, hint]) => (
@@ -774,11 +840,12 @@ function NextStepDialog({ ticket, onClose, onSave, saving }) {
 // first in the service line) or one tap for why they are leaving.
 function FinishConsultDialog({ ticket, thenNext, onClose, onSave, saving }) {
   const [service, setService] = useState("hair-patch");
+  const [other, setOther] = useState("");
+  const chosen = chosenService(service, other);
   const pick = (outcome) => {
     if (saving) return;
     if (outcome !== "service") { onSave({ outcome }); return; }
-    const s = SERVICE_ONLY.find((x) => x.id === service) || SERVICE_ONLY[0];
-    onSave({ outcome, service_id: s.id, service_name: s.name });
+    if (chosen) onSave({ outcome, ...chosen });
   };
   return (
     <Modal title={`Finish consultation · ${ticket.token}`}
@@ -788,12 +855,12 @@ function FinishConsultDialog({ ticket, thenNext, onClose, onSave, saving }) {
           <span className={`w-10 h-10 shrink-0 rounded-xl inline-flex items-center justify-center ring-1 ${LINES.service.chip}`}><FiScissors size={17} /></span>
           <span className="min-w-0">
             <span className="block font-semibold text-gray-900">Wants a service now</span>
-            <span className="block text-xs text-gray-500">Keeps token {ticket.token} and goes first in the service line.</span>
+            <span className="block text-xs text-gray-500">Keeps token {ticket.token}, becomes <b>Waiting for service</b> and goes first in line.</span>
           </span>
         </div>
-        <div className="mt-3"><ServicePicker options={SERVICE_ONLY} value={service} onChange={setService} /></div>
-        <button onClick={() => pick("service")} disabled={saving} className={`${btn.primary} w-full mt-3 px-4 py-2.5 text-sm`}>
-          <FiArrowRight size={15} /> {saving ? "Saving…" : `Send to the service line`}
+        <div className="mt-3"><ServiceChoice value={service} onChange={setService} other={other} onOther={setOther} /></div>
+        <button onClick={() => pick("service")} disabled={saving || !chosen} className={`${btn.primary} w-full mt-3 px-4 py-2.5 text-sm`}>
+          <FiArrowRight size={15} /> {saving ? "Saving…" : `Wait for ${chosen?.service_name || "the service"}`}
         </button>
       </div>
       <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mt-5 mb-2">Or they&apos;re leaving · one tap</p>
@@ -1460,6 +1527,17 @@ export default function QueuePage() {
   const nextUp = myLine[0];
   const canFinishConsult = (t) => linesReady && t.status === "serving" && lineOf(t) === "consult" && !t.consult_outcome;
   const pendingConsult = mine.find(canFinishConsult);
+  // One customer per room: a busy room can't call anyone until they're done.
+  const busyRooms = new Set(serving.map((t) => t.counter));
+  const freeRooms = counters.filter((c) => !busyRooms.has(c));
+  const allBusy = counters.length > 0 && freeRooms.length === 0;
+  const callBlock = !desk ? "Choose your room first."
+    : allBusy ? "All rooms are busy. A customer can be called when a room is free."
+    : busyRooms.has(desk) ? `${desk} is busy with ${mine[0]?.token || "a customer"}. Tap Done first: one customer per room.`
+    : null;
+  // Filter the waiting list by what they wait for (also with one shared line).
+  const showLineTabs = split || (byLine.consult.length > 0 && byLine.service.length > 0);
+  const view = showLineTabs ? lineView : "all";
   const cons = stats.consultations;
   const readOnly = !!data && !data.is_today;
   const settings = data?.settings || { warn_minutes: 20, late_minutes: 40 };
@@ -1640,7 +1718,7 @@ export default function QueuePage() {
                       <div key={t.id} className="flex items-center gap-3 flex-wrap">
                         <span className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-900 ring-1 ring-sky-200 font-extrabold">{t.token}</span>
                         <div className="min-w-0">
-                          <p className="font-semibold text-gray-900 truncate">{t.customer_name}</p>
+                          <p className="font-semibold text-gray-900 truncate flex items-center gap-2 flex-wrap">{t.customer_name} <Progress t={t} /></p>
                           <p className="text-xs text-gray-500">{t.service_name} · with you {fmtMinutes(minutesSince(t.called_at, now))}</p>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1688,8 +1766,7 @@ export default function QueuePage() {
               {/* Numbers */}
               <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
                 <Stat label="Waiting now" value={stats.waiting ?? 0}
-                  hint={split ? `${byLine.consult.length} consultation · ${byLine.service.length} service`
-                    : waiting[0] ? `Next: ${waiting[0].token} ${firstName(waiting[0].customer_name)}` : "No one in line"} />
+                  hint={waiting.length ? `${byLine.consult.length} consultation · ${byLine.service.length} service` : "No one in line"} />
                 <Stat label="Longest wait" value={longest == null ? "—" : fmtMinutes(longest)}
                   alert={longest != null && longest >= settings.late_minutes ? { tone: "bg-rose-50 text-rose-700 ring-rose-200", label: "Long" }
                     : longest != null && longest >= settings.warn_minutes ? { tone: "bg-amber-50 text-amber-800 ring-amber-200", label: "Check" } : null}
@@ -1719,11 +1796,21 @@ export default function QueuePage() {
                 <section className={`lg:col-span-5 ${mobileTab === "waiting" ? "" : "hidden lg:block"}`}>
                   <Panel title="Waiting" count={waiting.length}
                     hint={split ? "Two lines: consultation rooms call the consultation line, service rooms the service line." : "In the order they'll be called. Priority customers go first."}>
-                    {split && waiting.length > 0 && (
-                      <div className="grid grid-cols-3 gap-1 p-1 bg-gray-100 rounded-xl mb-3" role="tablist" aria-label="Line">
-                        {[["all", "Both", waiting.length], ["consult", "Consultation", byLine.consult.length], ["service", "Service", byLine.service.length]].map(([id, label, n]) => (
-                          <button key={id} role="tab" aria-selected={lineView === id} onClick={() => setLineView(id)}
-                            className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold min-w-0 ${lineView === id ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>
+                    {!readOnly && waiting.length > 0 && callBlock && desk && (
+                      <p className={`rounded-xl text-xs font-semibold px-3 py-2 mb-3 flex items-start gap-2 ring-1 ${allBusy ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-sky-50 text-sky-800 ring-sky-200"}`}>
+                        <FiAlertCircle size={14} className="shrink-0 mt-px" />
+                        <span>
+                          {allBusy
+                            ? `All ${counters.length} rooms are busy. No one can be called until a room is free: tap Done when a customer finishes.`
+                            : `${desk} is busy with ${mine[0]?.token || "a customer"}. One customer per room: tap Done (or Done & call next) first.`}
+                        </span>
+                      </p>
+                    )}
+                    {showLineTabs && waiting.length > 0 && (
+                      <div className="grid grid-cols-3 gap-1 p-1 bg-gray-100 rounded-xl mb-3" role="tablist" aria-label="Waiting for">
+                        {[["all", split ? "Both" : "All", waiting.length], ["consult", "Consultation", byLine.consult.length], ["service", "Service", byLine.service.length]].map(([id, label, n]) => (
+                          <button key={id} role="tab" aria-selected={view === id} onClick={() => setLineView(id)}
+                            className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold min-w-0 ${view === id ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>
                             {LINES[id] && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${LINES[id].dot}`} />}
                             <span className="truncate">{id === "consult" ? <><span className="sm:hidden">Consult</span><span className="hidden sm:inline">{label}</span></> : label}</span>
                             <span className="text-gray-400">{n}</span>
@@ -1735,23 +1822,24 @@ export default function QueuePage() {
                       <Empty icon={FiCoffee} title="No one is waiting" text={readOnly ? "" : "Tap Check in when a customer arrives."} />
                     ) : (
                       <div className="space-y-4">
-                        {(split ? ["consult", "service"].filter((l) => lineView === "all" || lineView === l) : [null]).map((line) => {
-                          const list = line ? byLine[line] : waiting;
+                        {(split ? ["consult", "service"].filter((l) => view === "all" || view === l) : [null]).map((line) => {
+                          // One shared line: one list in call order, or only those waiting for the chosen step.
+                          const list = line ? byLine[line] : view === "all" ? waiting : byLine[view];
                           const L = LINES[line];
                           return (
                             <div key={line || "one"}>
-                              {line && lineView === "all" && (
+                              {line && view === "all" && (
                                 <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-gray-500 mb-2 px-1">
                                   <span className={`w-2 h-2 rounded-full ${L.dot}`} /> {L.label} line <span className="text-gray-400">{list.length}</span>
                                 </p>
                               )}
                               {list.length === 0 ? (
-                                <p className="text-gray-400 text-xs text-center py-4 rounded-xl border border-dashed border-gray-200">No one waiting for {line === "consult" ? "a consultation" : "a service"}.</p>
+                                <p className="text-gray-400 text-xs text-center py-4 rounded-xl border border-dashed border-gray-200">No one waiting for {(line || view) === "consult" ? "a consultation" : "a service"}.</p>
                               ) : (
                                 <ol className="space-y-2">
                                   {list.map((t, i) => (
                                     <WaitingCard key={t.id} t={t} last={i === list.length - 1} now={now} settings={settings} desk={desk}
-                                      readOnly={readOnly} busy={busy} flash={flashId === t.id} bName={bName} split={split}
+                                      readOnly={readOnly} busy={busy} flash={flashId === t.id} bName={bName} callBlock={callBlock}
                                       onAct={act} onCall={(x) => act(x, "call", { counter: desk })} onEdit={(x) => setDialog({ type: "edit", ticket: x })}
                                       onToast={(text) => setToast({ ok: true, text })} />
                                   ))}
@@ -1766,7 +1854,7 @@ export default function QueuePage() {
                 </section>
 
                 <section className={`lg:col-span-4 ${mobileTab === "rooms" ? "" : "hidden lg:block"}`}>
-                  <Panel title="Rooms" count={`${serving.length} busy`} hint="Who is being served where.">
+                  <Panel title="Rooms" count={`${busyRooms.size} of ${rooms.length} busy`} hint="Who is being served where. One customer per room.">
                     <div className="space-y-3">
                       {rooms.map((c) => (
                         <RoomCard key={c} counter={c} kind={roomKind(c)} split={split} tickets={serving.filter((t) => t.counter === c)} mine={c === desk} now={now}
@@ -1806,7 +1894,8 @@ export default function QueuePage() {
                   </div>
                   <div className={mobileTab === "finished" ? "" : "hidden lg:block"}>
                     <Panel title="Finished" count={finished.length}>
-                      <FinishedList tickets={finished} readOnly={readOnly} busy={busy} onAct={act} />
+                      <FinishedList tickets={finished} readOnly={readOnly} busy={busy} onAct={act}
+                        onNextStep={(x) => setDialog({ type: "next", ticket: x })} />
                     </Panel>
                   </div>
                 </section>
