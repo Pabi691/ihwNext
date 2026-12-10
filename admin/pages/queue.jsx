@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Head from "next/head";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
@@ -139,26 +140,78 @@ function Kbd({ children }) {
   return <kbd className="hidden xl:inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded border border-current text-[10px] font-bold opacity-60">{children}</kbd>;
 }
 
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+// Where an open menu may go: inside the window, above the phone tab bar.
+function menuBounds() {
+  const gap = 8;
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const nav = document.querySelector('nav[aria-label="Quick"]')?.getBoundingClientRect();
+  const bottom = nav && nav.height > 0 ? Math.min(vh, nav.top) : vh;
+  return { gap, vw, bottom: bottom - gap };
+}
+
+// The menu opens in a portal with fixed coordinates, so a card at the screen edge
+// (a chair in the left column on a phone) can't push it off screen: it lines up
+// with the button's right edge, slides inwards when that runs out, and opens
+// upwards when there isn't room below.
 function Menu({ items, label = "More actions" }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
   const ref = useRef(null);
+  const menuRef = useRef(null);
+
+  const place = useCallback(() => {
+    const b = ref.current, m = menuRef.current;
+    if (!b || !m) return;
+    const r = b.getBoundingClientRect();
+    const { gap, vw, bottom } = menuBounds();
+    const w = m.offsetWidth, h = m.scrollHeight;
+    const left = Math.max(gap, Math.min(r.right - w, vw - w - gap));
+    const below = bottom - (r.bottom + 4), above = r.top - 4 - gap;
+    let top, maxH = null;
+    if (h <= below) top = r.bottom + 4;
+    else if (h <= above) top = r.top - 4 - h;
+    else if (below >= above) { top = r.bottom + 4; maxH = below; }
+    else { maxH = above; top = gap; }
+    setPos({ top, left, maxH });
+  }, []);
+
+  useIsoLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    place();
+  }, [open, place]);
+
   useEffect(() => {
     if (!open) return;
-    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const close = (e) => {
+      if (!ref.current?.contains(e.target) && !menuRef.current?.contains(e.target)) setOpen(false);
+    };
     const key = (e) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", key); };
-  }, [open]);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, place]);
+
   const list = items.filter(Boolean);
+  const host = open && ref.current ? (ref.current.closest(".ihw-page") || document.body) : null;
   return (
     <div ref={ref} className="relative">
       <button type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen((o) => !o)} className={btn.icon}>
         <FiMoreHorizontal size={15} />
       </button>
-      {open && (
-        <div role="menu" className="absolute right-0 top-full mt-1 z-30 w-60 bg-white rounded-xl shadow-xl ring-1 ring-black/5 py-1.5">
+      {host && createPortal(
+        <div ref={menuRef} role="menu"
+          style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxH ?? undefined } : { top: 0, left: 0, visibility: "hidden" }}
+          className="fixed z-[60] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain bg-white rounded-xl shadow-xl ring-1 ring-black/5 py-1.5">
           {list.map((it, i) => {
             if (it.divider) return <div key={i} className="my-1 border-t border-gray-100" />;
             const cls = `w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-left hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-transparent ${it.danger ? "text-rose-600" : "text-gray-700"}`;
@@ -173,7 +226,8 @@ function Menu({ items, label = "More actions" }) {
               </button>
             );
           })}
-        </div>
+        </div>,
+        host
       )}
     </div>
   );
