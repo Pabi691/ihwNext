@@ -1820,6 +1820,17 @@ export default function QueuePage() {
                 </div>
               )}
 
+              {/* The page is newer than the server: no service area until the backend is updated. */}
+              {canSettings && !Array.isArray(data.chairs) && (
+                <div className="flex items-start gap-2 rounded-2xl bg-amber-50 border border-amber-100 text-amber-900 text-sm px-4 py-3 mb-4">
+                  <FiAlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <span>
+                    <b>The server needs the new queue files.</b> Until then there is no service area and rooms may call service customers.
+                    Upload backend/app/Support/QueueConfig.php and backend/app/Http/Controllers/Ecom/QueueController.php, then open /api/clear-cache.
+                  </span>
+                </div>
+              )}
+
               {showHelp && !readOnly && (
                 <div className="relative rounded-2xl bg-gradient-to-r from-sky-50 to-indigo-50 border border-sky-100 p-4 mb-4">
                   <button onClick={() => { setShowHelp(false); localStorage.setItem(HELP_KEY, "1"); }} aria-label="Hide these tips"
