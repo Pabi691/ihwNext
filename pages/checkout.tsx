@@ -221,7 +221,7 @@ const Checkout = () => {
 
 
   // const handleSubmit = async () => {
-  //   const delhiveryToken = '2123405d6ed233bc235200c24e2ad215f816f1ff'; // this token for ihw
+  //   const delhiveryToken = '' // removed: courier keys live only in the server .env; // this token for ihw
   //   setIsLoading(true);
 
   //   const orderPayload = {
@@ -443,8 +443,13 @@ const Checkout = () => {
       console.log('orderPayload', orderPayload);
 
       console.log('orderResponse', orderResponse);
-      // 376d684856fe7b99af6f0e2cb10c3710c690b3aa
       if (!orderResponse.data || !orderResponse.data.order_id) {
+        // We can't deliver there (or not with this payment method): take the
+        // customer to the thing they need to change.
+        const failCode = orderResponse.data?.code;
+        if (failCode === "pincode_not_serviceable") setIsAddressOpen(true);
+        if (failCode === "cod_not_available" && activeTab === "cod") setActiveTab("razorpay");
+        if (failCode === "prepaid_not_available" && codAllowed) setActiveTab("cod");
         const errData = orderResponse.data?.error_message;
         let errMsg = "Your order could not be placed. Please try again.";
         if (typeof errData === "string") {

@@ -135,9 +135,15 @@ const ShippingAddress = () => {
         }
       );
       const data = await response.json();
-      return Boolean(data.status && data.result_data?.delivery_codes?.length > 0);
+      if (!data.status) return { ok: false, message: "Couldn't check this pincode right now. Please try again." };
+      // The server now says whether the courier actually delivers there
+      // (older servers only listed the pincode, so fall back to that).
+      const ok = typeof data.serviceable === "boolean"
+        ? data.serviceable
+        : data.result_data?.delivery_codes?.length > 0;
+      return { ok, message: ok ? "" : (data.message || "Pincode not serviceable") };
     } catch (error) {
-      return false;
+      return { ok: false, message: "Couldn't check this pincode right now. Please try again." };
     }
   };
 
@@ -158,9 +164,9 @@ const ShippingAddress = () => {
       setErrors({});
     }
     setLoading(true);
-    const isServiceable = await validatePinCode(newAddress.zip_code);
-    if (!isServiceable) {
-      setErrors({ zip_code: "Pincode not serviceable" });
+    const pinCheck = await validatePinCode(newAddress.zip_code);
+    if (!pinCheck.ok) {
+      setErrors({ zip_code: pinCheck.message });
       setLoading(false);
       return;
     }

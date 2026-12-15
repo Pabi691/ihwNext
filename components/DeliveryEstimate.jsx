@@ -38,8 +38,13 @@ const DeliveryEstimate = () => {
       // console.log("pincode", pinCode);
       // console.log("API Response:", data);
 
+      if (data.status && data.serviceable === false) {
+        throw new Error(data.message || "Sorry, we don't deliver to this pincode yet.");
+      }
       if (data.status && data.result_data?.delivery_codes?.length > 0) {
-        setDeliveryData(data.result_data.delivery_codes[0].postal_code);
+        const info = data.result_data.delivery_codes[0].postal_code;
+        // cod_available also says no when the pincode is paused.
+        setDeliveryData(typeof data.cod_available === "boolean" ? { ...info, cod: data.cod_available ? "Y" : "N" } : info);
       } else {
         throw new Error("No delivery information found");
       }
