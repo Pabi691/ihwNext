@@ -78,6 +78,7 @@ export default function AssignedForDelivery() {
       });
       if (res.data?.status === false) {
         showToast(res.data?.message || "Failed to update", "error");
+        fetchOrders(selectedVehicle); // some may have been updated
       } else {
         showToast(res.data?.message || "Status updated successfully");
         fetchOrders(selectedVehicle);
@@ -97,7 +98,7 @@ export default function AssignedForDelivery() {
       <Head><title>Assigned For Delivery — IHW Admin</title></Head>
 
       {toast && (
-        <div className={`fixed top-5 right-5 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${toast.type === "error" ? "bg-red-500" : "bg-emerald-500"}`}>
+        <div className={`fixed top-5 right-5 z-50 max-w-md whitespace-pre-line px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${toast.type === "error" ? "bg-red-500" : "bg-emerald-500"}`}>
           {toast.msg}
         </div>
       )}

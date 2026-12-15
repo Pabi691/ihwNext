@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useAdmin } from "@/components/AdminContext";
@@ -23,10 +23,14 @@ export default function ProcessOrders() {
   const [toast, setToast] = useState(null);
   const [phoneOverrides, setPhoneOverrides] = useState({});
 
+  // Errors stay until closed: they say which orders weren't sent and why.
+  const toastTimer = useRef(null);
   const showToast = (msg, type = "success") => {
+    clearTimeout(toastTimer.current);
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
+    if (type !== "error") toastTimer.current = setTimeout(() => setToast(null), 4000);
   };
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -47,6 +51,11 @@ export default function ProcessOrders() {
     if (!ready) return;
     fetchData();
   }, [ready, fetchData]);
+
+  // Orders that were sent leave the list; the ones that weren't stay ticked for a retry.
+  useEffect(() => {
+    setSelected((prev) => prev.filter((id) => orders.some((o) => o.id === id)));
+  }, [orders]);
 
   const filtered = orders.filter((o) => {
     const q = search.toLowerCase();
@@ -103,12 +112,13 @@ export default function ProcessOrders() {
         showToast(res.data?.message || "Failed to assign orders", "error");
       } else {
         showToast(res.data?.message || "Orders assigned for delivery");
-        setSelected([]);
-        fetchData();
       }
-    } catch {
-      showToast("Something went wrong", "error");
+    } catch (err) {
+      const msg = err?.response?.data?.message;
+      showToast(typeof msg === "string" && msg ? msg : "Something went wrong. Check the list: some orders may have been sent.", "error");
     }
+    // Some orders may have gone through even when others failed.
+    fetchData();
     setSubmitting(false);
   };
 
@@ -119,8 +129,10 @@ export default function ProcessOrders() {
       <Head><title>Process Orders — IHW Admin</title></Head>
 
       {toast && (
-        <div className={`fixed top-5 right-5 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${toast.type === "error" ? "bg-red-500" : "bg-emerald-500"}`}>
-          {toast.msg}
+        <div role={toast.type === "error" ? "alert" : "status"}
+          className={`fixed top-5 right-5 left-5 sm:left-auto z-50 sm:max-w-md flex items-start gap-3 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${toast.type === "error" ? "bg-red-500" : "bg-emerald-500"}`}>
+          <span className="flex-1 whitespace-pre-line break-words max-h-[60vh] overflow-y-auto">{toast.msg}</span>
+          <button type="button" onClick={() => setToast(null)} aria-label="Close" className="shrink-0 -mr-1 px-1 text-white/80 hover:text-white">✕</button>
         </div>
       )}
 
