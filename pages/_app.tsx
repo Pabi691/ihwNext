@@ -19,6 +19,7 @@ import "swiper/css/navigation";
 import "owl.carousel/dist/assets/owl.carousel.min.css";
 import "owl.carousel/dist/assets/owl.theme.default.min.css";
 import "@/styles/FloatingContact.css";
+import "@/styles/google-fonts.css"; // Poppins + Playfair Display, self-hosted (public/fonts)
 
 import { AuthProvider } from "@/components/user/AuthContext";
 import { GlobalProvider } from "@/global/GlobalContext";

@@ -8,7 +8,6 @@ import "swiper/css/pagination";
 import { ImageService } from "@/content/image-service";
 import { FaPhone, FaWhatsapp, FaRankingStar, FaArrowRight } from "react-icons/fa6";
 import { Users, ShieldCheck, BadgeCheck, Headphones, Truck, RefreshCw } from "lucide-react";
-import { Playfair_Display } from "next/font/google";
 import RBGenderNav from "@/components/newui/RBGenderNav";
 import { useFestivalTheme } from "./FestivalThemeContext";
 
@@ -131,12 +130,10 @@ function FestivalFadeImages({ images, alt, fill = false }) {
 // Display face for the festival headline only — the rest of the page stays on
 // Poppins. The ornate reference reads that way largely because of the serif,
 // not the colour; the gold gradient was already here.
-const displaySerif = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["700", "800", "900"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
+// Playfair Display 700–900, normal + italic. Self-hosted (styles/google-fonts.css,
+// files in public/fonts/) instead of next/font/google, so the build doesn't
+// download it from Google: Hostinger builds failed when that download went wrong.
+const displaySerif = { className: "ihw-font-playfair" };
 
 // Gold roundel + lotus that opens the festival tagline. Drawn rather than
 // shipped as an image so it takes the active accent colour like the rest of the

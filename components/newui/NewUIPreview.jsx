@@ -1,8 +1,11 @@
 import React from "react";
-import { Poppins } from "next/font/google";
+import Head from "next/head";
 
 // Scoped to the preview routes only — the live site's default font is untouched.
-const poppins = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800", "900"] });
+// Poppins 400–900, self-hosted (styles/google-fonts.css, files in public/fonts/)
+// instead of next/font/google, so the build doesn't download it from Google:
+// Hostinger builds failed when that download went wrong.
+const poppins = { className: "ihw-font-poppins" };
 
 import Footer from "@/components/layoutParts/Footer";
 import BottomFixedNav from "@/components/mobileComponents/BottomFixedNav";
@@ -36,6 +39,10 @@ export default function NewUIPreview() {
 
   return (
     <>
+      <Head>
+        {/* next/font used to preload the font; the regular weight is the one most text uses. */}
+        <link rel="preload" href="/fonts/poppins/poppins-400-normal-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </Head>
       {/* Themed header (preview-only — the live site's header is untouched) */}
       <div className={poppins.className}>
         <RBPromoStrip />
