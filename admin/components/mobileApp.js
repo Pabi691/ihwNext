@@ -118,3 +118,50 @@ export function relativeDay(ymd) {
   if (ymd === todayInIndia(-1)) return "Yesterday";
   return null;
 }
+
+// ---- Time slots --------------------------------------------------------------
+// Keep in step with backend app/Support/MobileAppConfig.php (ARRIVAL_*, the
+// slot defaults) and app/Support/AppointmentSlots.php.
+
+/** Arrival texts the app shows: one for "any time on the day", one for slots. */
+export const ARRIVAL_ANY_TIME = {
+  title: "First come, first served",
+  note: "No time slot needed. Visit any time during opening hours (11 AM – 7 PM) on your chosen day. Customers are served in order of arrival.",
+};
+export const ARRIVAL_TIME_SLOT = {
+  title: "Please arrive on time",
+  note: "We keep each hour for just a few customers, so please come 10 minutes before your time. Running late? Call or WhatsApp the branch.",
+};
+
+/** "9 AM", "12 PM", "7 PM" for an hour 0–23. */
+export const hourLabel = (h) => (h === 0 ? "12 AM" : h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : `${h} AM`);
+
+/** "16:00" → "4:00 PM"; "" for anything else. */
+export function timeLabel(time) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time || "");
+  if (!m) return "";
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+/** Slot start times for the booking settings: ["11:00", … "18:00"]. */
+export function slotTimes(booking) {
+  const start = Number(booking?.slot_start_hour ?? 11);
+  const end = Number(booking?.slot_end_hour ?? 19);
+  const out = [];
+  for (let h = start; h < end; h++) out.push(`${String(h).padStart(2, "0")}:00`);
+  return out;
+}
+
+/**
+ * The arrival texts after time slots are switched on or off: a text still
+ * equal to either default follows the mode; one the team wrote stays.
+ */
+export function arrivalFor(booking, slotsOn) {
+  const next = slotsOn ? ARRIVAL_TIME_SLOT : ARRIVAL_ANY_TIME;
+  const isDefault = (value, key) => !value || value === ARRIVAL_ANY_TIME[key] || value === ARRIVAL_TIME_SLOT[key];
+  return {
+    arrival_title: isDefault(booking.arrival_title, "title") ? next.title : booking.arrival_title,
+    arrival_note: isDefault(booking.arrival_note, "note") ? next.note : booking.arrival_note,
+  };
+}

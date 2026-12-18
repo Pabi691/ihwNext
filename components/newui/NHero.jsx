@@ -281,6 +281,14 @@ export default function NHero({ branchDetails = null, branchPage = null }) {
 
   const canLoop = desktopSlides.length > 1;
 
+  // Desktop headline + tagline: the CRM's title lines and tagline (the same
+  // fields the mobile hero shows) on branch pages and while a festival theme is
+  // live. The standing SEO headline is the fallback when a field is left empty.
+  const useCrmCopy = Boolean(branchDetails) || theme.active;
+  const desktopTitleLines = useCrmCopy ? hero.titleLines : [];
+  const desktopTagline =
+    String((useCrmCopy && hero.tagline) || "No Surgery. No Side Effects.").replace(/\*\*/g, "");
+
   return (
     <section className="relative w-full flex flex-col overflow-hidden bg-[var(--rb-cream)]">
       {/* ── MAIN HERO (desktop only — untouched) — same max-width/padding
@@ -301,10 +309,10 @@ export default function NHero({ branchDetails = null, branchPage = null }) {
 
             {/* Headline */}
             <h1 className="text-3xl md:text-4xl xl:text-[2.75rem] font-extrabold leading-[1.25] text-[var(--rb-dark)] mb-2 max-w-xl">
-              {branchDetails ? hero.titleLines.map((line, i) => (
+              {desktopTitleLines.length > 0 ? desktopTitleLines.map((line, i) => (
                 <React.Fragment key={i}>
                   {i > 0 && <br />}
-                  <span className={i === hero.titleLines.length - 1 ? "text-[var(--rb-accent)]" : ""}>{line}</span>
+                  <span className={i === desktopTitleLines.length - 1 ? "text-[var(--rb-accent)]" : ""}>{line}</span>
                 </React.Fragment>
               )) : <>
                 Best Hair Patch &amp; Non-Surgical Hair Replacement in{" "}
@@ -313,7 +321,7 @@ export default function NHero({ branchDetails = null, branchPage = null }) {
             </h1>
 
             <p className="text-gray-600 text-base md:text-lg mb-4 max-w-md leading-relaxed">
-              {branchDetails ? (hero.tagline || "No Surgery. No Side Effects.") : "No Surgery. No Side Effects."}
+              {desktopTagline}
             </p>
 
             {/* Price + EMI */}

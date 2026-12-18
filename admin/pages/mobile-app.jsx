@@ -5,7 +5,8 @@ import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import {
-  appColors, contrast, isHex, todayInIndia, formatDay, DEFAULT_ACCENT, DEFAULT_PRIMARY,
+  appColors, contrast, isHex, todayInIndia, formatDay, hourLabel, slotTimes, timeLabel, arrivalFor,
+  DEFAULT_ACCENT, DEFAULT_PRIMARY,
 } from "@/components/mobileApp";
 import {
   FiSmartphone, FiDroplet, FiBell, FiHome, FiCalendar, FiPhone, FiArrowUp, FiArrowDown,
@@ -44,7 +45,6 @@ const LINKS = [
   { value: "/blog", label: "Hair care tips" },
   { value: "/about", label: "About us" },
 ];
-const hourLabel = (h) => (h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : `${h} AM`);
 
 // ---- small UI pieces --------------------------------------------------------
 
@@ -99,6 +99,63 @@ function Field({ label, hint, error, count, max, children }) {
 
 const inputCls = (error) =>
   `w-full rounded-xl border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#04A9FF] ${error ? "border-rose-300 bg-rose-50/40" : "border-gray-200"}`;
+
+/** Hourly time slots: on/off, opening hours and customers per hour. */
+function SlotSettings({ booking, errors, set, setSlots }) {
+  const on = !!booking.slots_enabled;
+  const times = slotTimes(booking);
+  const perDay = times.length * booking.slot_capacity;
+  const setStart = (h) => {
+    set("booking.slot_start_hour", h);
+    if (booking.slot_end_hour <= h) set("booking.slot_end_hour", Math.min(23, h + 1));
+  };
+  return (
+    <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-4 space-y-4">
+      <Toggle checked={on} onChange={setSlots}
+        label="Customers pick a time"
+        hint={on
+          ? "Each branch takes a set number of customers in each hour. Customers can change their time in the app while a place is free."
+          : "Customers pick only a day and are served in order of arrival."} />
+      {on && (
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            <Field label="First slot" error={errors["booking.slot_start_hour"]}>
+              <select value={booking.slot_start_hour} onChange={(e) => setStart(Number(e.target.value))}
+                className={inputCls(errors["booking.slot_start_hour"])}>
+                {Array.from({ length: 17 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </select>
+            </Field>
+            <Field label="Last slot ends" error={errors["booking.slot_end_hour"]}>
+              <select value={booking.slot_end_hour} onChange={(e) => set("booking.slot_end_hour", Number(e.target.value))}
+                className={inputCls(errors["booking.slot_end_hour"])}>
+                {Array.from({ length: 23 - booking.slot_start_hour }, (_, i) => booking.slot_start_hour + 1 + i).map((h) => (
+                  <option key={h} value={h}>{hourLabel(h)}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Customers per hour" error={errors["booking.slot_capacity"]}>
+              <select value={booking.slot_capacity} onChange={(e) => set("booking.slot_capacity", Number(e.target.value))}
+                className={inputCls(errors["booking.slot_capacity"])}>
+                {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div>
+            <div className="flex flex-wrap gap-1.5">
+              {times.map((t) => (
+                <span key={t} className="px-2 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-semibold text-gray-600">{timeLabel(t)}</span>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500 mt-2">
+              {times.length} {times.length === 1 ? "slot" : "slots"} a day at each branch, up to {perDay} app {perDay === 1 ? "booking" : "bookings"} per branch
+              per day. Cancelled and missed bookings free their place. Staff can still add someone to a full hour in Appointments.
+            </p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 function ColorField({ label, value, presets, onChange, error, note }) {
   const [text, setText] = useState(value);
@@ -294,6 +351,10 @@ export default function MobileApp() {
       const { [path]: _, ...rest } = e;
       return rest;
     });
+  };
+
+  const setSlots = (on) => {
+    setConfig((c) => ({ ...c, booking: { ...c.booking, slots_enabled: on, ...arrivalFor(c.booking, on) } }));
   };
 
   const moveSection = (index, delta) => {
@@ -495,6 +556,9 @@ export default function MobileApp() {
                 <Toggle checked={config.booking.enabled} onChange={(v) => set("booking.enabled", v)}
                   label="Accept bookings in the app"
                   hint="When off, the app shows your notice and offers call and WhatsApp instead." />
+                {"slots_enabled" in config.booking && (
+                  <SlotSettings booking={config.booking} errors={errors} set={set} setSlots={setSlots} />
+                )}
                 <Field label="Notice for customers (optional)" hint="Shown at the top of the booking form, e.g. holiday hours." error={errors["booking.notice"]}
                   count={config.booking.notice.length} max={200}>
                   <input value={config.booking.notice} onChange={(e) => set("booking.notice", e.target.value)}

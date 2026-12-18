@@ -4,7 +4,7 @@ import Head from "next/head";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
-import { BRANCHES, todayInIndia } from "@/components/mobileApp";
+import { BRANCHES, todayInIndia, timeLabel } from "@/components/mobileApp";
 import {
   SERVICES, LANGUAGES, fmtTime, minutesSince, minutesBetween, fmtMinutes, fmtEstimate, fmtLongDate,
   trackUrl, displayUrl, waLink, waMessages, printToken, firstName, announcement, createAnnouncer,
@@ -737,7 +737,10 @@ function CheckinDialog({ api, branch, expected, initialTicket, onClose, onChange
       <li key={a.id} className="flex items-center gap-3 p-3 rounded-xl border border-gray-100">
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 truncate">{a.customer_name}</p>
-          <p className="text-xs text-gray-500 truncate">{a.service_name} · <span className="font-mono">+91 {a.phone}</span></p>
+          <p className="text-xs text-gray-500 truncate">
+            {a.visit_time && <span className="font-semibold text-gray-700">{timeLabel(a.visit_time)} · </span>}
+            {a.service_name} · <span className="font-mono">+91 {a.phone}</span>
+          </p>
           <p className="text-[11px] text-gray-400 font-mono mt-0.5">
             {a.reference}
             {other && <span className="font-sans"> · {a.visit_date === todayInIndia() ? "today" : a.visit_date} · {branchName(a.branch_id)}</span>}
@@ -2111,7 +2114,12 @@ export default function QueuePage() {
                         <ul className="space-y-2">
                           {expected.map((a) => (
                             <li key={a.id} className="p-3 rounded-xl border border-gray-100">
-                              <p className="font-semibold text-gray-900 text-sm truncate">{a.customer_name}</p>
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-semibold text-gray-900 text-sm truncate">{a.customer_name}</p>
+                                {a.visit_time && (
+                                  <span className="flex-shrink-0 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 text-[11px] font-bold">{timeLabel(a.visit_time)}</span>
+                                )}
+                              </div>
                               <p className="text-xs text-gray-500 truncate">{a.service_name}</p>
                               <div className="flex items-center justify-between gap-2 mt-2">
                                 <a href={`tel:+91${a.phone}`} className="text-xs font-mono text-gray-500 hover:text-emerald-600 inline-flex items-center gap-1"><FiPhone size={11} /> {a.phone}</a>

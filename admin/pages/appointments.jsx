@@ -5,7 +5,7 @@ import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import {
-  BRANCHES, STATUSES, statusInfo, formatDay, relativeDay, todayInIndia,
+  BRANCHES, STATUSES, statusInfo, formatDay, relativeDay, todayInIndia, timeLabel,
 } from "@/components/mobileApp";
 import { TICKET_STATES } from "@/components/queue";
 import {
@@ -23,13 +23,16 @@ const VIEWS = [
 // What the team sends on WhatsApp when confirming a booking.
 function confirmationText(a) {
   const day = formatDay(a.visit_date, { long: true });
-  return (
-    `Hi ${a.customer_name}, this is Indian Hair World ${a.branch_name}. ` +
-    `Your visit on ${day} for ${a.service_name} is confirmed. ` +
-    `We're open 11 AM – 7 PM and serve customers in order of arrival. ` +
-    `Booking ref: ${a.reference}`
-  );
+  const when = a.visit_time
+    ? `Your visit on ${day} at ${timeLabel(a.visit_time)} for ${a.service_name} is confirmed. ` +
+      `Please come 10 minutes early. `
+    : `Your visit on ${day} for ${a.service_name} is confirmed. ` +
+      `We're open 11 AM – 7 PM and serve customers in order of arrival. `;
+  return `Hi ${a.customer_name}, this is Indian Hair World ${a.branch_name}. ${when}Booking ref: ${a.reference}`;
 }
+
+/** "Any time" for bookings without an hour (older app versions, or slots off). */
+const visitTime = (a) => (a.visit_time ? timeLabel(a.visit_time) : "Any time");
 
 function StatusChip({ status }) {
   const s = statusInfo(status);
@@ -60,17 +63,32 @@ function StatusSelect({ value, onChange, disabled }) {
   );
 }
 
-function DayCell({ ymd }) {
-  const rel = relativeDay(ymd);
+function DayCell({ a }) {
+  const rel = relativeDay(a.visit_date);
   return (
     <div>
-      <p className="font-semibold text-gray-800 whitespace-nowrap">{formatDay(ymd)}</p>
-      {rel && (
-        <span className={`text-[11px] font-bold ${rel === "Today" ? "text-[#04A9FF]" : rel === "Yesterday" ? "text-gray-400" : "text-gray-500"}`}>
-          {rel}
-        </span>
-      )}
+      <p className="font-semibold text-gray-800 whitespace-nowrap">{formatDay(a.visit_date)}</p>
+      <p className={`text-xs whitespace-nowrap ${a.visit_time ? "font-semibold text-gray-700" : "text-gray-400"}`}>
+        {visitTime(a)}
+        {rel && (
+          <span className={`ml-1.5 text-[11px] font-bold ${rel === "Today" ? "text-[#04A9FF]" : rel === "Yesterday" ? "text-gray-400" : "text-gray-500"}`}>
+            {rel}
+          </span>
+        )}
+      </p>
+      {a.rescheduled_at && <RescheduledNote at={a.rescheduled_at} />}
     </div>
+  );
+}
+
+/** The customer moved this booking to a new day or time in the app. */
+function RescheduledNote({ at }) {
+  const when = new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return (
+    <span className="inline-block mt-1 px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 text-[10px] font-semibold whitespace-nowrap"
+      title={`Changed by the customer in the app on ${when}`}>
+      Changed in the app
+    </span>
   );
 }
 
@@ -121,9 +139,62 @@ function Tile({ label, value, hint, tone, active, onClick, loading }) {
   );
 }
 
+/**
+ * Hours at the booking's branch on a day, with who is already booked, from
+ * GET /appointment_slots. null while loading; { error } when the server has
+ * no time slots yet.
+ */
+function useDaySlots(api, branch, date) {
+  const [slots, setSlots] = useState(null);
+  useEffect(() => {
+    if (!branch || !/^\d{4}-\d{2}-\d{2}$/.test(date || "")) { setSlots({ error: true }); return undefined; }
+    let live = true;
+    setSlots(null);
+    api("get", `/appointment_slots?branch=${encodeURIComponent(branch)}&date=${date}`)
+      .then((res) => { if (live) setSlots(res.data); })
+      .catch(() => { if (live) setSlots({ error: true }); });
+    return () => { live = false; };
+  }, [api, branch, date]);
+  return slots;
+}
+
+function TimeSelect({ appointment, day, value, onChange }) {
+  const { api } = useAdmin();
+  const data = useDaySlots(api, appointment.branch_id, day);
+  if (data?.error) {
+    return (
+      <p className="mt-1 text-xs text-gray-400 py-2.5">
+        {appointment.visit_time ? `${timeLabel(appointment.visit_time)}. ` : ""}Time slots aren't available on the server yet.
+      </p>
+    );
+  }
+  const slots = data?.slots || [];
+  const capacity = data?.capacity || 0;
+  const known = slots.some((s) => s.time === value);
+  return (
+    <>
+      <select value={value} onChange={(e) => onChange(e.target.value)} disabled={!data}
+        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#04A9FF] disabled:opacity-60">
+        <option value="">Any time (first come, first served)</option>
+        {!known && value && <option value={value}>{timeLabel(value)}</option>}
+        {slots.map((s) => {
+          const others = s.booked.filter((b) => b.id !== appointment.id);
+          const left = s.slot ? capacity - others.length : null;
+          const names = others.map((b) => b.customer_name.split(" ")[0]).join(", ");
+          const info = !s.slot ? "outside the usual hours" : left <= 0 ? `full${names ? `: ${names}` : ""}` : `${left} of ${capacity} free`;
+          return <option key={s.time} value={s.time}>{s.label} · {info}</option>;
+        })}
+      </select>
+      {data && data.closed && <span className="block text-xs text-amber-700 mt-1">This day is marked closed in Mobile App settings.</span>}
+      {data && !data.enabled && <span className="block text-xs text-gray-400 mt-1">Time slots are off in the app right now.</span>}
+    </>
+  );
+}
+
 function EditDialog({ appointment, onClose, onSave, saving }) {
   const [status, setStatus] = useState(appointment.status);
   const [visitDate, setVisitDate] = useState(appointment.visit_date);
+  const [visitTimeValue, setVisitTimeValue] = useState(appointment.visit_time || "");
   const [note, setNote] = useState(appointment.admin_note || "");
   const ref = useRef(null);
   useEffect(() => { ref.current?.focus(); }, []);
@@ -169,14 +240,18 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
             </label>
           </div>
           <label className="block">
+            <span className="text-xs font-semibold text-gray-600">Visit time</span>
+            <TimeSelect appointment={appointment} day={visitDate} value={visitTimeValue} onChange={setVisitTimeValue} />
+          </label>
+          <label className="block">
             <span className="text-xs font-semibold text-gray-600">Team note <span className="font-normal text-gray-400">(only staff see this)</span></span>
             <textarea ref={ref} value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000}
               placeholder="e.g. Called, coming around 4 PM. Wants to try Unique Gold."
               className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#04A9FF]" />
           </label>
-          {visitDate !== appointment.visit_date && (
+          {(visitDate !== appointment.visit_date || visitTimeValue !== (appointment.visit_time || "")) && (
             <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">
-              The customer sees the new day in the app. Let them know on WhatsApp too.
+              The customer sees the new day and time in the app. Let them know on WhatsApp too.
             </p>
           )}
         </div>
@@ -184,7 +259,10 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
           <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-100">Cancel</button>
           <button
             disabled={saving}
-            onClick={() => onSave({ status, visit_date: visitDate, admin_note: note })}
+            onClick={() => onSave({
+              status, visit_date: visitDate, admin_note: note,
+              ...(visitTimeValue !== (appointment.visit_time || "") ? { visit_time: visitTimeValue || null } : {}),
+            })}
             className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#04A9FF] text-white hover:bg-[#0396e3] disabled:opacity-60 shadow-sm">
             {saving ? "Saving…" : "Save changes"}
           </button>
@@ -195,10 +273,10 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
 }
 
 function toCsv(rows) {
-  const head = ["Reference", "Visit day", "Status", "Customer", "Phone", "Service", "Branch", "Customer note", "Team note", "Booked at"];
+  const head = ["Reference", "Visit day", "Visit time", "Status", "Customer", "Phone", "Service", "Branch", "Customer note", "Team note", "Booked at"];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = rows.map((a) => [
-    a.reference, a.visit_date, statusInfo(a.status).label, a.customer_name, `+91 ${a.phone}`,
+    a.reference, a.visit_date, visitTime(a), statusInfo(a.status).label, a.customer_name, `+91 ${a.phone}`,
     a.service_name, a.branch_name, a.note, a.admin_note, a.created_at ? new Date(a.created_at).toLocaleString("en-IN") : "",
   ].map(esc).join(","));
   return [head.map(esc).join(","), ...lines].join("\r\n");
@@ -287,7 +365,15 @@ export default function Appointments() {
       refreshAppointmentsCount?.();
       return true;
     } catch (e) {
-      setToast({ ok: false, text: e?.response?.data?.message || "Couldn't save. Try again." });
+      const body = e?.response?.data;
+      if (e?.response?.status === 409 && body?.code === "slot_full" && !changes.force) {
+        setSavingId(null);
+        if (window.confirm(`${body.message}\n\nBook ${a.customer_name} into this hour anyway?`)) {
+          return await update(a, { ...changes, force: true });
+        }
+        return false;
+      }
+      setToast({ ok: false, text: body?.message || "Couldn't save. Try again." });
       return false;
     } finally {
       setSavingId(null);
@@ -348,7 +434,7 @@ export default function Appointments() {
         <div>
           <h2 className="text-gray-900 text-xl font-bold">Appointments</h2>
           <p className="text-gray-500 text-sm mt-0.5 flex items-center gap-1.5">
-            <FiSmartphone size={13} /> Booked in the mobile app. Customers pick a day; visits are first come, first served.
+            <FiSmartphone size={13} /> Booked in the mobile app for a day and an hour. Set the hours and places per hour in Mobile App → Booking.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -450,7 +536,7 @@ export default function Appointments() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-[11px] uppercase tracking-wide font-bold">
-                    <th className="px-4 py-3 text-left">Visit day</th>
+                    <th className="px-4 py-3 text-left">Visit</th>
                     <th className="px-4 py-3 text-left">Customer</th>
                     <th className="px-4 py-3 text-left">Service · Branch</th>
                     <th className="px-4 py-3 text-left">Status</th>
@@ -461,7 +547,7 @@ export default function Appointments() {
                 <tbody className="divide-y divide-gray-50">
                   {list.map((a) => (
                     <tr key={a.id} className={`hover:bg-gray-50/60 ${a.status === "cancelled" ? "opacity-60" : ""}`}>
-                      <td className="px-4 py-3 align-top"><DayCell ymd={a.visit_date} /></td>
+                      <td className="px-4 py-3 align-top"><DayCell a={a} /></td>
                       <td className="px-4 py-3 align-top">
                         <p className="font-semibold text-gray-800">{a.customer_name}</p>
                         <p className="text-gray-500 text-xs font-mono">+91 {a.phone}</p>
@@ -515,8 +601,10 @@ export default function Appointments() {
                   </div>
                   <div className="flex items-center gap-3 mt-2 text-xs text-gray-500">
                     <span className="inline-flex items-center gap-1"><FiCalendar size={12} /> {relativeDay(a.visit_date) || formatDay(a.visit_date)}</span>
+                    <span className={`inline-flex items-center gap-1 ${a.visit_time ? "font-semibold text-gray-700" : ""}`}><FiClock size={12} /> {visitTime(a)}</span>
                     <span className="font-mono">+91 {a.phone}</span>
                   </div>
+                  {a.rescheduled_at && <RescheduledNote at={a.rescheduled_at} />}
                   {a.note && <p className="text-gray-700 text-xs mt-2">“{a.note}”</p>}
                   <QueueChip q={a.queue} />
                   {canCheckIn(a) && (
