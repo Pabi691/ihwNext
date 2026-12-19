@@ -44,13 +44,29 @@ const segBtn = (on) =>
   }`;
 
 // ---- needs attention ----------------------------------------------------------
+/**
+ * App bookings block: `front_desk` from the current backend; an older backend
+ * still sends these numbers inside `sales`.
+ */
+function frontDesk(d) {
+  if (d?.front_desk) return d.front_desk;
+  if (d?.sales && "appointments_to_confirm" in d.sales) {
+    return { branch: null, appointments_to_confirm: d.sales.appointments_to_confirm, visits_today: d.sales.visits_today };
+  }
+  return null;
+}
+
 /** The tiles this role can see, built from the server's blocks. */
 function attentionTiles(d) {
   const t = [];
   if (d.sales) {
     t.push({ key: "leads", title: "New leads", hint: "not opened yet", value: d.sales.new_leads, href: "/customers", icon: LuUsers, tone: "blue", category: "Sales", urgent: true, action: "Assign" });
     t.push({ key: "enquiries", title: "Enquiries", hint: "new from the website", value: d.sales.new_enquiries, href: "/enquiries", icon: LuMail, tone: "emerald", category: "Sales", action: "Reply" });
-    t.push({ key: "appts", title: "Appointments", hint: "to confirm", value: d.sales.appointments_to_confirm, href: "/appointments", icon: LuCalendar, tone: "amber", category: "Sales", urgent: true, action: "Confirm" });
+  }
+  // Front desk: a front desk login's own branch only (the server counts it).
+  const desk = frontDesk(d);
+  if (desk) {
+    t.push({ key: "appts", title: "Appointments", hint: desk.branch ? `to confirm · ${desk.branch.name}` : "to confirm", value: desk.appointments_to_confirm, href: "/appointments", icon: LuCalendar, tone: "amber", category: "Front desk", urgent: true, action: "Confirm" });
   }
   if (d.orders) {
     t.push({ key: "new", title: "New orders", hint: "just placed", value: d.orders.new, href: "/orders", icon: LuShoppingBag, tone: "blue", category: "Operations", action: "View" });
@@ -315,21 +331,27 @@ function WebsiteLookCard({ design }) {
 }
 
 // ---- today's visits ---------------------------------------------------------------
-function VisitsCard({ visits, className = "" }) {
+function VisitsCard({ visits, branch = null, needsBranch = false, className = "" }) {
   const list = Array.isArray(visits) ? visits : [];
   return (
     <SpotlightCard className={className}>
       <div className="flex h-full flex-col justify-between p-5">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-            <LuCalendar className="h-4 w-4 text-brand" />
-            <span>Today&apos;s visits</span>
+          <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <LuCalendar className="h-4 w-4 shrink-0 text-brand" />
+            <span className="truncate">Today&apos;s visits{branch ? ` · ${branch.name}` : ""}</span>
             {list.length > 0 && <span className="rounded-full bg-brand/15 px-1.5 py-0.5 text-[10px] font-bold text-brand">{list.length}</span>}
           </div>
           <Link href="/appointments" className={LINK}>All appointments →</Link>
         </div>
 
-        {list.length === 0 ? (
+        {needsBranch ? (
+          <div className="my-5 flex flex-col items-center justify-center text-center">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Your login isn&apos;t linked to a branch yet. Ask a Super Admin to choose your branch in Users &amp; roles.
+            </p>
+          </div>
+        ) : list.length === 0 ? (
           <div className="my-5 flex flex-col items-center justify-center text-center">
             <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 text-slate-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400">
               <LuCalendar className="h-5 w-5" />
@@ -640,9 +662,10 @@ export default function Dashboard() {
   const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: TZ });
   const cta = primaryAction(data, can);
   const hasSales = !!data?.finance;
+  const desk = frontDesk(data);
   const side = [
     data?.design && <WebsiteLookCard key="look" design={data.design} />,
-    data?.sales && <VisitsCard key="visits" visits={data.sales.visits_today} className="flex-1" />,
+    desk && <VisitsCard key="visits" visits={desk.visits_today} branch={desk.branch} needsBranch={desk.needs_branch} className="flex-1" />,
   ].filter(Boolean);
 
   return (
@@ -660,7 +683,7 @@ export default function Dashboard() {
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
-            {(can("queue") || can("sales")) && (
+            {can("queue") && (
               <Link href="/queue" className={BTN}><LuPlus className="h-3.5 w-3.5 text-brand" /> Add walk-in</Link>
             )}
             {can("products") && (

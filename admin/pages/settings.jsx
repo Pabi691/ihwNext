@@ -8,7 +8,7 @@ import { FiTag, FiSliders, FiZap, FiCode, FiImage, FiSmartphone, FiChevronRight 
 // Settings used to be one long page. Each part now lives with the team that
 // owns it; this index keeps old bookmarks working.
 const PARTS = [
-  { href: "/sale-banner", area: "sales", section: "Sales & Leads", label: "Sale banner", icon: FiTag, text: "Sale badge text and colour." },
+  { href: "/sale-banner", area: "marketing", section: "Marketing", label: "Sale banner", icon: FiTag, text: "Sale badge text and colour." },
   { href: "/shop-display", area: "products", section: "Products", label: "Shop settings", icon: FiSliders, text: "Minimum order value, and hiding out-of-stock products." },
   { href: "/website-theme", area: "design", section: "Design", label: "Website theme", icon: FiZap, text: "Festival theme, theme library and Christmas effects." },
   { href: "/transformations", area: "design", section: "Design", label: "Transformations", icon: FiImage, text: "Before-and-after photos on the website." },

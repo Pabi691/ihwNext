@@ -12,6 +12,7 @@ import {
 const AREA_LABELS = Object.fromEntries(SECTIONS.map((s) => [s.area, s.label]));
 AREA_LABELS.users = "Users & roles";
 AREA_LABELS.queue = "Live queue & appointments";
+AREA_LABELS.marketing = "Coupons & sale banner";
 
 const ROLE_TONES = {
   super_admin: "bg-violet-50 text-violet-700 ring-violet-200",
@@ -24,7 +25,7 @@ const ROLE_TONES = {
   frontdesk: "bg-indigo-50 text-indigo-700 ring-indigo-200",
 };
 
-const EMPTY = { name: "", email: "", mobile_no: "", role: "", password: "", status: 1 };
+const EMPTY = { name: "", email: "", mobile_no: "", role: "", branch_id: "", password: "", status: 1 };
 
 function timeAgo(value) {
   if (!value) return "Never signed in";
@@ -50,11 +51,21 @@ function RoleChip({ user, roles }) {
   );
 }
 
-function UserDialog({ user, roles, me, onClose, onSaved, api }) {
+// Front desk logins show their branch; a missing branch is flagged so it gets fixed.
+function BranchNote({ user, roles }) {
+  const needs = roles.find((r) => r.key === (user.role_key || user.role))?.needs_branch;
+  if (!needs) return null;
+  return user.branch_name
+    ? <span className="block mt-1 text-xs text-gray-500">{user.branch_name}</span>
+    : <span className="block mt-1 text-xs font-semibold text-amber-600">No branch chosen</span>;
+}
+
+function UserDialog({ user, roles, branches, me, onClose, onSaved, api }) {
   const isNew = !user;
   const [form, setForm] = useState(() => (isNew ? { ...EMPTY, role: "" } : {
     name: user.name || "", email: user.email || "", mobile_no: user.mobile_no || "",
-    role: user.legacy_role ? user.role : user.role_key, password: "", status: user.active ? 1 : 0,
+    role: user.legacy_role ? user.role : user.role_key, branch_id: user.branch_id || "",
+    password: "", status: user.active ? 1 : 0,
   }));
   const [showPw, setShowPw] = useState(false);
   const [errors, setErrors] = useState({});
@@ -63,13 +74,20 @@ function UserDialog({ user, roles, me, onClose, onSaved, api }) {
   const isSelf = !isNew && me?.email && user.email?.toLowerCase() === me.email.toLowerCase();
   // An older role (admin/master/system) isn't in the list; keeping it is fine.
   const roleRequired = isNew || !(user.legacy_role && form.role === user.role);
+  // Front desk works at one branch and only sees that branch's queue and appointments.
+  const needsBranch = !!roles.find((r) => r.key === form.role)?.needs_branch;
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
 
   const submit = async (e) => {
     e.preventDefault();
     setSaving(true); setMessage(""); setErrors({});
     const body = { name: form.name, email: form.email, mobile_no: form.mobile_no || null };
-    if (!isSelf) { body.role = form.role; body.status = form.status; }
+    if (!isSelf) {
+      body.role = form.role;
+      body.status = form.status;
+      // Only front desk works at one branch; the server clears it for other roles.
+      body.branch_id = needsBranch ? form.branch_id || null : null;
+    }
     if (isNew || form.password) body.password = form.password;
     try {
       const res = await api("post", isNew ? "/staff_users" : `/staff_users/${user.id}`, body);
@@ -154,6 +172,19 @@ function UserDialog({ user, roles, me, onClose, onSaved, api }) {
             <Err k="role" />
           </fieldset>
 
+          {needsBranch && (
+            <label className="block">
+              <span className={L}>Branch</span>
+              <select value={form.branch_id} onChange={(e) => set("branch_id", e.target.value)} className={`${I("branch_id")} bg-white`}
+                required disabled={isSelf}>
+                <option value="">Choose the branch they work at…</option>
+                {(branches || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+              <p className="text-xs text-gray-400 mt-1">They only see this branch&apos;s live queue and appointments. Changing it takes effect straight away.</p>
+              <Err k="branch_id" />
+            </label>
+          )}
+
           {selected && (
             <div className="rounded-xl bg-gray-50 px-4 py-3 text-xs text-gray-600">
               <span className="font-semibold text-gray-700">Can open: </span>
@@ -196,6 +227,7 @@ export default function Users() {
   const { api, adminUser } = useAdmin();
   const [users, setUsers] = useState(null);
   const [roles, setRoles] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [loadError, setLoadError] = useState("");
   const [q, setQ] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -208,6 +240,7 @@ export default function Users() {
       const res = await api("get", "/staff_users");
       setUsers(res.data.users || []);
       setRoles(res.data.roles || []);
+      setBranches(res.data.branches || []);
     } catch (e) {
       setLoadError(e?.response?.status === 403
         ? "Only a Super Admin can manage CRM users."
@@ -315,7 +348,7 @@ export default function Users() {
                             </div>
                           </div>
                         </td>
-                        <td className="md:px-5 md:py-3"><RoleChip user={u} roles={roles} /></td>
+                        <td className="md:px-5 md:py-3"><RoleChip user={u} roles={roles} /><BranchNote user={u} roles={roles} /></td>
                         <td className="md:px-5 md:py-3 text-xs text-gray-500">{timeAgo(u.last_active)}</td>
                         <td className="md:px-5 md:py-3">
                           {u.active
@@ -350,7 +383,7 @@ export default function Users() {
       )}
 
       {editing && (
-        <UserDialog user={editing === "new" ? null : editing} roles={roles} me={adminUser} api={api}
+        <UserDialog user={editing === "new" ? null : editing} roles={roles} branches={branches} me={adminUser} api={api}
           onClose={() => setEditing(null)}
           onSaved={(msg) => { setEditing(null); setToast(msg); load(); }} />
       )}

@@ -1386,7 +1386,8 @@ const RANGES = [
   { id: "90", label: "Last 90 days", days: 90 },
 ];
 
-function Reports({ api, branch }) {
+// locked: a front desk login, which only ever sees its own branch.
+function Reports({ api, branch, locked = false }) {
   const [range, setRange] = useState("7");
   const [scope, setScope] = useState(branch);
   const [data, setData] = useState(null);
@@ -1440,11 +1441,13 @@ function Reports({ api, branch }) {
             </button>
           ))}
         </div>
-        <select value={scope || ""} onChange={(e) => setScope(e.target.value || null)}
-          className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#04A9FF]">
-          <option value="">All branches</option>
-          {BRANCHES.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
+        {!locked && (
+          <select value={scope || ""} onChange={(e) => setScope(e.target.value || null)}
+            className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#04A9FF]">
+            <option value="">All branches</option>
+            {BRANCHES.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
       </div>
 
       {error ? (
@@ -1488,8 +1491,11 @@ function Reports({ api, branch }) {
 
 export default function QueuePage() {
   const { ready } = useAuthGuard();
-  const { api, roleKey } = useAdmin();
+  const { api, roleKey, accessReady, branchLocked, staffBranch } = useAdmin();
   const canSettings = roleKey === "super_admin" || roleKey === "manager";
+  // Front desk works at one branch: no picker, no switcher (the server keeps
+  // them to it whatever this page sends).
+  const lockedBranch = branchLocked ? staffBranch?.id || null : null;
 
   const [tab, setTab] = useState("live");
   const [branch, setBranch] = useState(null);
@@ -1514,12 +1520,14 @@ export default function QueuePage() {
   const announcer = useRef(null);
 
   useEffect(() => {
+    if (!accessReady) return;
     const saved = localStorage.getItem(BRANCH_KEY);
-    if (saved && BRANCHES.some((b) => b.id === saved)) setBranch(saved);
+    if (branchLocked) setBranch(lockedBranch);
+    else if (saved && BRANCHES.some((b) => b.id === saved)) setBranch(saved);
     setShowHelp(localStorage.getItem(HELP_KEY) !== "1");
     setVoiceHere(localStorage.getItem(VOICE_KEY) !== "0");
     setBranchLoaded(true);
-  }, []);
+  }, [accessReady, branchLocked, lockedBranch]);
 
   useEffect(() => {
     const t = setInterval(() => setTickNow(Date.now()), 15000);
@@ -1528,6 +1536,7 @@ export default function QueuePage() {
   const now = tickNow + offset;
 
   const chooseBranch = (id) => {
+    if (branchLocked) return;
     setBranch(id);
     setData(null);
     setDate("");
@@ -1547,6 +1556,9 @@ export default function QueuePage() {
       if (date) p.set("date", date);
       const res = await api("get", `/queue?${p}`);
       if (id !== reqId.current) return;
+      // The server answered for a front desk login's own branch: follow it.
+      const served = res.data?.branch?.id;
+      if (res.data?.branch_locked && served && served !== branch) { setBranch(served); return; }
       setData(res.data);
       setError("");
       setStale(false);
@@ -1557,7 +1569,7 @@ export default function QueuePage() {
       const status = e?.response?.status;
       if (quiet && status !== 403) { setStale(true); return; }
       setError(status === 403
-        ? "Your role can't use the queue. Ask a Super Admin for the Front desk or Sales role."
+        ? e?.response?.data?.message || "Your role can't use the queue. Ask a Super Admin for the Front desk role."
         : status === 404 || status === 405
           ? "The queue isn't on the server yet. Upload the new backend files and run the queue SQL."
           : "Couldn't load the queue. Check your connection and try again.");
@@ -1777,7 +1789,13 @@ export default function QueuePage() {
     <AdminLayout title="Live queue">
       <Head><title>Live queue - IHW Admin</title></Head>
 
-      {!branch ? (
+      {!branch && branchLocked ? (
+        <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center mt-4">
+          <span className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 text-amber-600 inline-flex items-center justify-center"><FiMapPin size={22} /></span>
+          <h2 className="text-gray-900 text-xl font-bold mt-4">Your login has no branch yet</h2>
+          <p className="text-gray-500 text-sm mt-1">Front desk logins work at one branch. Ask a Super Admin to choose your branch in Users &amp; roles, then reload this page.</p>
+        </div>
+      ) : !branch ? (
         <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center mt-4">
           <span className="w-12 h-12 mx-auto rounded-2xl bg-sky-50 text-[#04A9FF] inline-flex items-center justify-center"><FiMapPin size={22} /></span>
           <h2 className="text-gray-900 text-xl font-bold mt-4">Which branch are you at?</h2>
@@ -1803,16 +1821,23 @@ export default function QueuePage() {
               <p className="text-gray-500 text-sm mt-0.5">Give tokens, call customers to a room and see who is waiting. Updates by itself every few seconds.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="relative inline-flex items-center">
-                <FiMapPin className="absolute left-3 text-gray-400 pointer-events-none" size={14} />
-                <select value={branch} onChange={(e) => chooseBranch(e.target.value)} aria-label="Branch"
-                  className="appearance-none pl-8 pr-8 py-2 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#04A9FF]">
-                  {(data?.branches || BRANCHES).map((b) => (
-                    <option key={b.id} value={b.id}>{b.name}{b.waiting ? ` · ${b.waiting} waiting` : ""}</option>
-                  ))}
-                </select>
-                <FiChevronRight className="absolute right-2.5 rotate-90 text-gray-400 pointer-events-none" size={13} />
-              </label>
+              {branchLocked ? (
+                <span className="inline-flex items-center gap-2 pl-3 pr-3.5 py-2 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-800"
+                  title="Your login works at this branch only">
+                  <FiMapPin className="text-gray-400" size={14} /> {staffBranch?.name || bName}
+                </span>
+              ) : (
+                <label className="relative inline-flex items-center">
+                  <FiMapPin className="absolute left-3 text-gray-400 pointer-events-none" size={14} />
+                  <select value={branch} onChange={(e) => chooseBranch(e.target.value)} aria-label="Branch"
+                    className="appearance-none pl-8 pr-8 py-2 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#04A9FF]">
+                    {(data?.branches || BRANCHES).map((b) => (
+                      <option key={b.id} value={b.id}>{b.name}{b.waiting ? ` · ${b.waiting} waiting` : ""}</option>
+                    ))}
+                  </select>
+                  <FiChevronRight className="absolute right-2.5 rotate-90 text-gray-400 pointer-events-none" size={13} />
+                </label>
+              )}
               <div className="flex">
                 <button onClick={openTv} disabled={!data?.settings?.display_key} title="Open the waiting-room TV screen"
                   className={`${btn.secondary} px-3.5 py-2 text-sm rounded-r-none`}>
@@ -1855,7 +1880,7 @@ export default function QueuePage() {
           </div>
 
           {tab === "reports" ? (
-            <Reports api={api} branch={branch} />
+            <Reports api={api} branch={branch} locked={branchLocked} />
           ) : error ? (
             <div className="bg-white rounded-2xl border border-gray-100 py-16 px-6 text-center">
               <FiAlertCircle className="mx-auto text-rose-400" size={28} />

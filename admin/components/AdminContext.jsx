@@ -27,10 +27,14 @@ export const AdminProvider = ({ children }) => {
   const [newLeadsCount, setNewLeadsCount] = useState(0);
   const [newAppointmentsCount, setNewAppointmentsCount] = useState(0);
   const [newEnquiriesCount, setNewEnquiriesCount] = useState(0);
+  // Front desk works at one branch: { locked, branch: { id, name } | null }
+  // from /my_access. Null until it has loaded.
+  const [access, setAccess] = useState(null);
 
   const clearSession = useCallback(() => {
     setAdminToken(null);
     setAdminUser(null);
+    setAccess(null);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
   }, []);
@@ -98,6 +102,23 @@ export const AdminProvider = ({ children }) => {
   const areas = useMemo(() => areasOf(role), [role]);
   const can = useCallback((area) => areas.includes(area), [areas]);
 
+  // Which branch this login may see. Asked again when the role changes, so a
+  // Super Admin moving someone to another branch takes effect on reload.
+  useEffect(() => {
+    if (!adminToken || !isStaff(role)) return;
+    let alive = true;
+    axios.get(`${API_BASE}/my_access`, {
+      headers: { Authorization: `Bearer ${adminToken}`, Accept: "application/json" },
+    }).then(({ data }) => {
+      if (alive) setAccess({ locked: !!data?.branch_locked, branch: data?.branch || null });
+    }).catch(() => {
+      // An older backend without /my_access: every branch, as before. The
+      // server still keeps a front desk login to its branch when it can.
+      if (alive) setAccess({ locked: false, branch: null });
+    });
+    return () => { alive = false; };
+  }, [adminToken, role]);
+
   const api = useCallback(async (method, endpoint, body = null) => {
     const isFormData = body instanceof FormData;
     const headers = {
@@ -162,7 +183,7 @@ export const AdminProvider = ({ children }) => {
   useEffect(() => {
     if (!adminToken || !(canSales || canQueue)) return;
     const refresh = () => {
-      refreshAppointmentsCount();
+      if (canQueue) refreshAppointmentsCount();
       if (canSales) refreshEnquiriesCount();
     };
     refresh();
@@ -174,6 +195,9 @@ export const AdminProvider = ({ children }) => {
     <AdminContext.Provider value={{
       adminToken, adminUser, authLoading, login, logout, api,
       role, roleKey: effectiveRole(role), roleLabel: roleLabel(role), areas, can,
+      // Front desk: branchLocked = true and staffBranch = { id, name } (null
+      // until a Super Admin picks one). accessReady: /my_access has answered.
+      accessReady: access !== null, branchLocked: !!access?.locked, staffBranch: access?.branch || null,
       newLeadsCount, setNewLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers,
       newAppointmentsCount, refreshAppointmentsCount,
       newEnquiriesCount, setNewEnquiriesCount, refreshEnquiriesCount,

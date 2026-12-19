@@ -81,10 +81,12 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
   const router = useRouter();
   const pathname = router.pathname;
   const {
-    adminUser, role, roleLabel, logout, can,
+    adminUser, role, roleLabel, logout, can, branchLocked, staffBranch,
     newLeadsCount, newAppointmentsCount, newEnquiriesCount,
     refreshNewLeadsCount, refreshAppointmentsCount, refreshEnquiriesCount,
   } = useAdmin();
+  // Front desk: which branch this login works at, next to the role.
+  const roleText = branchLocked && staffBranch ? `${roleLabel} · ${staffBranch.name}` : roleLabel;
   const { isDark, toggleTheme, toast } = useUi();
 
   const [drawer, setDrawer] = useState(false);
@@ -185,7 +187,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
   // ---- actions --------------------------------------------------------------
   const refreshCounts = useCallback(() => {
     if (can("sales")) { refreshNewLeadsCount?.(); refreshEnquiriesCount?.(); }
-    if (can("sales") || can("queue")) refreshAppointmentsCount?.();
+    if (can("queue")) refreshAppointmentsCount?.();
   }, [can, refreshNewLeadsCount, refreshEnquiriesCount, refreshAppointmentsCount]);
 
   const handleRefresh = async () => {
@@ -225,7 +227,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
   const alerts = [
     can("sales") && { key: "leads", n: newLeadsCount, title: "new lead", hint: "Not opened yet", href: "/customers", tone: "brand" },
     can("sales") && { key: "enq", n: newEnquiriesCount, title: "new enquiry", plural: "new enquiries", hint: "From the website", href: "/enquiries", tone: "emerald" },
-    (can("sales") || can("queue")) && { key: "appts", n: newAppointmentsCount, title: "appointment to confirm", plural: "appointments to confirm", hint: "Booked in the mobile app", href: "/appointments", tone: "amber" },
+    can("queue") && { key: "appts", n: newAppointmentsCount, title: "appointment to confirm", plural: "appointments to confirm", hint: "Booked in the mobile app", href: "/appointments", tone: "amber" },
   ].filter((a) => a && a.n > 0);
   const alertTotal = alerts.reduce((s, a) => s + a.n, 0);
   const ALERT_TONES = {
@@ -371,7 +373,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
             {!folded && (
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{adminUser?.name || "Admin"}</span>
-                <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{roleLabel}</span>
+                <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400" title={roleText}>{roleText}</span>
               </span>
             )}
             {!folded && mobile && (
@@ -520,7 +522,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
 
                 <div className="hidden items-center gap-2 pl-1 sm:flex">
                   <span className="hidden rounded-lg bg-slate-200/70 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-white/[0.06] dark:text-slate-300 md:inline">
-                    {roleLabel}
+                    {roleText}
                   </span>
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-xs font-bold text-white shadow-[0_0_14px_rgba(0,153,255,0.4)]" title={adminUser?.name}>
                     {avatar}

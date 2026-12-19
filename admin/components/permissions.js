@@ -12,10 +12,12 @@ import {
   LuShield, LuActivity, LuBadgePercent, LuTicketPercent,
 } from "react-icons/lu";
 
+// Front desk also works at one branch only: the server sends that branch
+// (/my_access, AdminContext `staffBranch`) and keeps them to it.
 export const ROLES = {
-  super_admin: { label: "Super Admin", areas: ["sales", "queue", "orders", "finance", "products", "seo", "design", "users"] },
-  manager:     { label: "Manager", areas: ["sales", "queue", "orders", "finance", "products", "seo", "design"] },
-  sales:       { label: "Sales & Leads team", areas: ["sales", "queue", "orders"] },
+  super_admin: { label: "Super Admin", areas: ["sales", "marketing", "queue", "orders", "finance", "products", "seo", "design", "users"] },
+  manager:     { label: "Manager", areas: ["sales", "marketing", "queue", "orders", "finance", "products", "seo", "design"] },
+  sales:       { label: "Sales & Leads team", areas: ["sales", "orders"] },
   frontdesk:   { label: "Front desk (branch)", areas: ["queue"] },
   seo:         { label: "SEO & Content team", areas: ["seo"] },
   design:      { label: "Design team", areas: ["design"] },
@@ -47,8 +49,14 @@ export const SECTIONS = [
     items: [
       { href: "/customers", label: "Leads", icon: LuUsers, badge: "leads" },
       { href: "/enquiries", label: "Enquiries", icon: LuMail, badge: "enquiries" },
-      { href: "/queue", label: "Live queue", icon: LuRadio, areas: ["sales", "queue"], short: "Queue" },
-      { href: "/appointments", label: "Appointments", icon: LuCalendar, badge: "appointments", areas: ["sales", "queue"], short: "Visits" },
+    ],
+  },
+  {
+    // Branch work: the Front desk role (one branch), plus Super Admin and Manager.
+    id: "frontdesk", label: "Front desk", icon: LuRadio, area: "queue", open: true,
+    items: [
+      { href: "/queue", label: "Live queue", icon: LuRadio, short: "Queue" },
+      { href: "/appointments", label: "Appointments", icon: LuCalendar, badge: "appointments", short: "Visits" },
     ],
   },
   {
@@ -83,9 +91,9 @@ export const SECTIONS = [
     ],
   },
   {
-    // Its own menu group, but the same access as Sales & Leads: the backend
-    // checks the "sales" area for coupons and the sale_* settings.
-    id: "marketing", label: "Marketing", icon: LuBadgePercent, area: "sales",
+    // Super Admin and Manager: the backend checks the "marketing" area for
+    // coupons and the sale_* settings.
+    id: "marketing", label: "Marketing", icon: LuBadgePercent, area: "marketing",
     items: [
       { href: "/coupons", label: "Coupons", icon: LuTicketPercent },
       { href: "/sale-banner", label: "Sale banner", icon: LuMegaphone },

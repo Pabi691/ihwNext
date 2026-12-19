@@ -11,7 +11,7 @@ import { TICKET_STATES } from "@/components/queue";
 import {
   FiCalendar, FiClock, FiDownload, FiEdit3, FiMessageCircle, FiPhone, FiRefreshCw,
   FiSearch, FiX, FiCheckCircle, FiAlertCircle, FiInbox, FiChevronLeft, FiChevronRight, FiSmartphone,
-  FiUserPlus, FiList,
+  FiUserPlus, FiList, FiMapPin,
 } from "react-icons/fi";
 
 const VIEWS = [
@@ -284,7 +284,7 @@ function toCsv(rows) {
 
 export default function Appointments() {
   const { ready } = useAuthGuard();
-  const { api, refreshAppointmentsCount } = useAdmin();
+  const { api, refreshAppointmentsCount, branchLocked, staffBranch } = useAdmin();
   const [view, setView] = useState("upcoming");
   const [status, setStatus] = useState("");
   const [branch, setBranch] = useState("");
@@ -329,7 +329,7 @@ export default function Appointments() {
       setError("");
     } catch (e) {
       setError(e?.response?.status === 403
-        ? "Your account can't see appointments. Ask an admin to give you admin access."
+        ? e?.response?.data?.message || "Your account can't see appointments. Ask a Super Admin for the Front desk role."
         : "Couldn't load appointments. Check your connection and try again.");
     } finally {
       setLoading(false);
@@ -436,6 +436,11 @@ export default function Appointments() {
           <p className="text-gray-500 text-sm mt-0.5 flex items-center gap-1.5">
             <FiSmartphone size={13} /> Booked in the mobile app for a day and an hour. Set the hours and places per hour in Mobile App → Booking.
           </p>
+          {branchLocked && staffBranch && (
+            <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">
+              <FiMapPin size={12} /> {staffBranch.name} only
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Link href="/queue"
@@ -487,11 +492,14 @@ export default function Appointments() {
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
-            <select value={branch} onChange={(e) => { setBranch(e.target.value); setPage(1); }}
-              className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#04A9FF]">
-              <option value="">All branches</option>
-              {BRANCHES.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            {/* Front desk: their own branch only, so no branch filter. */}
+            {!branchLocked && (
+              <select value={branch} onChange={(e) => { setBranch(e.target.value); setPage(1); }}
+                className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#04A9FF]">
+                <option value="">All branches</option>
+                {BRANCHES.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            )}
             {view === "all" && (
               <>
                 <label className="inline-flex items-center gap-1.5 text-xs text-gray-500">From
