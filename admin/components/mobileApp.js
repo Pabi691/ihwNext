@@ -133,6 +133,26 @@ export const ARRIVAL_TIME_SLOT = {
   note: "We keep each hour for just a few customers, so please come 10 minutes before your time. Running late? Call or WhatsApp the branch.",
 };
 
+// ---- Paid services and refunds ---------------------------------------------------
+
+/** Who a paid service is for (backend MobileAppConfig::SERVICE_GROUPS). */
+export const SERVICE_GROUPS = [{ id: "men", label: "Men" }, { id: "women", label: "Women" }];
+
+// The server works refunds out (backend app/Support/BookingRefund.php). Keep the
+// wording in step with it and the app's lib/data/content/booking_info.dart.
+
+export const REFUND_RULES = [
+  "24 hours or more before the visit: full refund",
+  "Less than 24 hours before: 50% refund",
+  "On the day of the visit: no refund",
+];
+
+/** 1500 → "₹1,500", 499.5 → "₹499.50". */
+export const rupees = (n) => {
+  const v = Number(n) || 0;
+  return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+};
+
 /** "9 AM", "12 PM", "7 PM" for an hour 0–23. */
 export const hourLabel = (h) => (h === 0 ? "12 AM" : h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : `${h} AM`);
 

@@ -61,8 +61,8 @@ rule(["bg-gray-300", "bg-slate-300"], `background-color: ${W(0.18)};`);
 rule(["bg-white", "bg-gray-50"], `background-color: ${W(0.04)};`, "", ":where(input, select, textarea)");
 
 head("surface hovers");
-rule(["hover:bg-white"], `background-color: ${W(0.06)};`, ":hover");
-rule(["hover:bg-gray-50", "hover:bg-gray-50/50", "hover:bg-gray-50/70", "hover:bg-gray-50/80", "hover:bg-slate-50"], `background-color: ${W(0.04)};`, ":hover");
+rule(["hover:bg-white", "hover:bg-white/60", "hover:bg-white/70"], `background-color: ${W(0.06)};`, ":hover");
+rule(["hover:bg-gray-50", "hover:bg-gray-50/50", "hover:bg-gray-50/60", "hover:bg-gray-50/70", "hover:bg-gray-50/80", "hover:bg-slate-50"], `background-color: ${W(0.04)};`, ":hover");
 rule(["hover:bg-gray-100", "hover:bg-slate-100"], `background-color: ${W(0.07)};`, ":hover");
 rule(["hover:bg-gray-200", "hover:bg-slate-200"], `background-color: ${W(0.12)};`, ":hover");
 rule(["focus:bg-white"], `background-color: ${W(0.06)};`, ":focus");
@@ -139,6 +139,7 @@ const TINTS = {
 const rgba = (rgb, a) => `rgba(${rgb}, ${a})`;
 for (const [c, [rgb, t300, t400]] of Object.entries(TINTS)) {
   rule([`bg-${c}-50`], `background-color: ${rgba(rgb, 0.12)};`);
+  rule([`bg-${c}-50/30`, `bg-${c}-50/40`], `background-color: ${rgba(rgb, 0.06)};`);
   rule([`bg-${c}-50/50`, `bg-${c}-50/60`, `bg-${c}-50/70`, `bg-${c}-50/80`], `background-color: ${rgba(rgb, 0.08)};`);
   rule([`bg-${c}-100`], `background-color: ${rgba(rgb, 0.18)};`);
   rule([`bg-${c}-200`], `background-color: ${rgba(rgb, 0.26)};`);
@@ -151,6 +152,9 @@ for (const [c, [rgb, t300, t400]] of Object.entries(TINTS)) {
   rule([`ring-${c}-200`], `--tw-ring-color: ${rgba(rgb, 0.32)};`);
   rule([`ring-${c}-300`], `--tw-ring-color: ${rgba(rgb, 0.42)};`);
   rule([`divide-${c}-100`], `border-color: ${rgba(rgb, 0.2)};`, "", " > :not([hidden]) ~ :not([hidden])");
+  // Every opacity step a page may use: one left out hovers near-white in dark mode.
+  rule([30, 40, 50].map((o) => `hover:bg-${c}-50/${o}`), `background-color: ${rgba(rgb, 0.1)};`, ":hover");
+  rule([60, 70, 80, 90].map((o) => `hover:bg-${c}-50/${o}`), `background-color: ${rgba(rgb, 0.14)};`, ":hover");
   rule([`hover:bg-${c}-50`], `background-color: ${rgba(rgb, 0.16)};`, ":hover");
   rule([`hover:bg-${c}-100`], `background-color: ${rgba(rgb, 0.22)};`, ":hover");
   rule([`hover:bg-${c}-200`], `background-color: ${rgba(rgb, 0.28)};`, ":hover");

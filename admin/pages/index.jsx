@@ -60,6 +60,9 @@ function frontDesk(d) {
 function attentionTiles(d) {
   const t = [];
   if (d.sales) {
+    if (d.sales.call_me > 0) {
+      t.push({ key: "calls", title: "Call me", hint: "waiting for your call", value: d.sales.call_me, href: "/customers?status=call_me", icon: LuPhone, tone: "rose", category: "Sales", urgent: true, action: "Call" });
+    }
     t.push({ key: "leads", title: "New leads", hint: "not opened yet", value: d.sales.new_leads, href: "/customers", icon: LuUsers, tone: "blue", category: "Sales", urgent: true, action: "Assign" });
     t.push({ key: "enquiries", title: "Enquiries", hint: "new from the website", value: d.sales.new_enquiries, href: "/enquiries", icon: LuMail, tone: "emerald", category: "Sales", action: "Reply" });
   }

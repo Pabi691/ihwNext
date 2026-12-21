@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import { FaUser, FaPhone, FaVenusMars } from 'react-icons/fa';
+import { showContactSoon } from '@/components/ContactSoonPopup';
 
 export const GUEST_INFO_KEY = 'guestInfo';
 
@@ -57,6 +58,8 @@ const GuestInfoModal = ({ onSuccess, onClose }) => {
 
       if (res.data?.status) {
         guestData.guestToken = res.data.user_token;
+        // Only once the team really has the lead.
+        showContactSoon({ name: guestData.name, phone: guestData.mobile });
       }
     } catch (_) {
       // Silent fail — user can still proceed; "Almost There!" will handle sign_up

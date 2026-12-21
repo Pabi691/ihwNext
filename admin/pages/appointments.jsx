@@ -5,19 +5,21 @@ import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import {
-  BRANCHES, STATUSES, statusInfo, formatDay, relativeDay, todayInIndia, timeLabel,
+  BRANCHES, STATUSES, statusInfo, formatDay, relativeDay, todayInIndia, timeLabel, rupees,
 } from "@/components/mobileApp";
+import { DayManager, MoneyChip, RefundFields, refundChanges, refundForm } from "@/components/bookingDesk";
 import { TICKET_STATES } from "@/components/queue";
 import {
   FiCalendar, FiClock, FiDownload, FiEdit3, FiMessageCircle, FiPhone, FiRefreshCw,
   FiSearch, FiX, FiCheckCircle, FiAlertCircle, FiInbox, FiChevronLeft, FiChevronRight, FiSmartphone,
-  FiUserPlus, FiList, FiMapPin,
+  FiUserPlus, FiList, FiMapPin, FiSliders,
 } from "react-icons/fi";
 
 const VIEWS = [
   { id: "upcoming", label: "Upcoming" },
   { id: "today", label: "Today" },
   { id: "all", label: "All" },
+  { id: "refunds", label: "Refunds due" },
 ];
 
 // What the team sends on WhatsApp when confirming a booking.
@@ -179,23 +181,26 @@ function TimeSelect({ appointment, day, value, onChange }) {
         {!known && value && <option value={value}>{timeLabel(value)}</option>}
         {slots.map((s) => {
           const others = s.booked.filter((b) => b.id !== appointment.id);
-          const left = s.slot ? capacity - others.length : null;
-          const names = others.map((b) => b.customer_name.split(" ")[0]).join(", ");
+          const kept = (s.reserved || []).reduce((n, r) => n + r.places, 0);
+          const left = s.slot ? capacity - others.length - kept : null;
+          const names = [...others.map((b) => b.customer_name.split(" ")[0]), ...(kept ? [`${kept} reserved`] : [])].join(", ");
           const info = !s.slot ? "outside the usual hours" : left <= 0 ? `full${names ? `: ${names}` : ""}` : `${left} of ${capacity} free`;
           return <option key={s.time} value={s.time}>{s.label} · {info}</option>;
         })}
       </select>
+      {data?.all_booked?.length > 0 && <span className="block text-xs text-rose-700 mt-1">This day is marked all booked (Manage a day).</span>}
       {data && data.closed && <span className="block text-xs text-amber-700 mt-1">This day is marked closed in Mobile App settings.</span>}
       {data && !data.enabled && <span className="block text-xs text-gray-400 mt-1">Time slots are off in the app right now.</span>}
     </>
   );
 }
 
-function EditDialog({ appointment, onClose, onSave, saving }) {
-  const [status, setStatus] = useState(appointment.status);
+function EditDialog({ appointment, initialStatus, onClose, onSave, saving }) {
+  const [status, setStatus] = useState(initialStatus || appointment.status);
   const [visitDate, setVisitDate] = useState(appointment.visit_date);
   const [visitTimeValue, setVisitTimeValue] = useState(appointment.visit_time || "");
   const [note, setNote] = useState(appointment.admin_note || "");
+  const [refund, setRefund] = useState(() => refundForm(appointment));
   const ref = useRef(null);
   useEffect(() => { ref.current?.focus(); }, []);
   useEffect(() => {
@@ -207,7 +212,7 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
-      <div className="relative w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-xl">
+      <div className="relative w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[92vh] flex flex-col">
         <div className="flex items-start justify-between px-6 pt-5 pb-3 border-b border-gray-100">
           <div>
             <p className="text-xs font-mono font-bold text-gray-400">{appointment.reference}</p>
@@ -218,7 +223,7 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
             <FiX size={18} />
           </button>
         </div>
-        <div className="px-6 py-5 space-y-4">
+        <div className="px-6 py-5 space-y-4 overflow-y-auto">
           {appointment.note && (
             <div className="rounded-xl bg-amber-50 text-amber-900 text-sm px-4 py-3">
               <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700 mb-0.5">Customer's note</p>
@@ -249,6 +254,7 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
               placeholder="e.g. Called, coming around 4 PM. Wants to try Unique Gold."
               className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#04A9FF]" />
           </label>
+          <RefundFields appointment={appointment} status={status} form={refund} onChange={setRefund} />
           {(visitDate !== appointment.visit_date || visitTimeValue !== (appointment.visit_time || "")) && (
             <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">
               The customer sees the new day and time in the app. Let them know on WhatsApp too.
@@ -262,6 +268,7 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
             onClick={() => onSave({
               status, visit_date: visitDate, admin_note: note,
               ...(visitTimeValue !== (appointment.visit_time || "") ? { visit_time: visitTimeValue || null } : {}),
+              ...refundChanges(appointment, refund, status),
             })}
             className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#04A9FF] text-white hover:bg-[#0396e3] disabled:opacity-60 shadow-sm">
             {saving ? "Saving…" : "Save changes"}
@@ -273,11 +280,12 @@ function EditDialog({ appointment, onClose, onSave, saving }) {
 }
 
 function toCsv(rows) {
-  const head = ["Reference", "Visit day", "Visit time", "Status", "Customer", "Phone", "Service", "Branch", "Customer note", "Team note", "Booked at"];
+  const head = ["Reference", "Visit day", "Visit time", "Status", "Customer", "Phone", "Service", "Branch", "Customer note", "Team note", "Booked at", "Paid online", "Payment id", "Refund", "Refund status"];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = rows.map((a) => [
     a.reference, a.visit_date, visitTime(a), statusInfo(a.status).label, a.customer_name, `+91 ${a.phone}`,
     a.service_name, a.branch_name, a.note, a.admin_note, a.created_at ? new Date(a.created_at).toLocaleString("en-IN") : "",
+    a.advance_amount || "", a.advance_ref || "", a.refund_amount ?? "", { due: "To pay back", paid: "Paid back" }[a.refund_status] || "",
   ].map(esc).join(","));
   return [head.map(esc).join(","), ...lines].join("\r\n");
 }
@@ -300,6 +308,7 @@ export default function Appointments() {
   const [savingId, setSavingId] = useState(null);
   const [editing, setEditing] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [managing, setManaging] = useState(false);
 
   // Search waits until typing pauses.
   useEffect(() => {
@@ -325,6 +334,7 @@ export default function Appointments() {
         appointments: res.data?.appointments || [],
         pagination: res.data?.pagination || null,
         counts: res.data?.counts || null,
+        controlsReady: !!res.data?.controls_ready,
       });
       setError("");
     } catch (e) {
@@ -361,7 +371,10 @@ export default function Appointments() {
         appointments: d.appointments.map((x) => (x.id === a.id ? { ...x, ...saved } : x)),
         counts: res.data?.counts || d.counts,
       }));
-      setToast({ ok: true, text: `${a.reference} updated` });
+      const newlyDue = saved?.refund_status === "due" && a.refund_status !== "due";
+      setToast({ ok: true, text: newlyDue
+        ? `${a.reference} cancelled. Refund due: ${rupees(saved.refund_amount)} (${saved.refund_percent}%)`
+        : `${a.reference} updated` });
       refreshAppointmentsCount?.();
       return true;
     } catch (e) {
@@ -378,6 +391,12 @@ export default function Appointments() {
     } finally {
       setSavingId(null);
     }
+  };
+
+  // Cancelling a booking that was paid online: first choose what goes back.
+  const changeStatus = (a, status) => {
+    if (status === "cancelled" && a.advance_amount > 0) setEditing({ ...a, nextStatus: status });
+    else update(a, { status });
   };
 
   const checkIn = async (a) => {
@@ -442,7 +461,13 @@ export default function Appointments() {
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {data.controlsReady && (
+            <button onClick={() => setManaging(true)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 shadow-sm">
+              <FiSliders size={14} /> Manage a day
+            </button>
+          )}
           <Link href="/queue"
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#04A9FF] text-sm font-semibold text-white hover:bg-[#0396e3] shadow-sm">
             <FiList size={14} /> Live queue
@@ -458,6 +483,17 @@ export default function Appointments() {
         </div>
       </div>
 
+      {counts.refund_due > 0 && view !== "refunds" && (
+        <button onClick={() => { setView("refunds"); setStatus(""); setPage(1); }}
+          className="mb-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-800">
+          <span className="flex items-center gap-2">
+            <FiAlertCircle size={16} className="shrink-0" />
+            <span><b>{counts.refund_due} refund{counts.refund_due === 1 ? "" : "s"} to pay back</b>, {rupees(counts.refund_due_amount)} in total</span>
+          </span>
+          <span className="shrink-0 font-semibold underline">Show</span>
+        </button>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <Tile label="Need confirming" value={counts.new} hint="New requests" tone="text-amber-600" loading={!data.counts}
           active={status === "new"} onClick={() => { setStatus(status === "new" ? "" : "new"); setPage(1); }} />
@@ -472,11 +508,11 @@ export default function Appointments() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
         <div className="p-4 border-b border-gray-100 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 bg-gray-100 rounded-xl">
-              {VIEWS.map((v) => (
-                <button key={v.id} onClick={() => { setView(v.id); setPage(1); }}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all ${view === v.id ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>
-                  {v.label}
+            <div className="inline-flex max-w-full overflow-x-auto p-1 bg-gray-100 rounded-xl">
+              {VIEWS.filter((v) => v.id !== "refunds" || counts.refund_due > 0 || view === "refunds").map((v) => (
+                <button key={v.id} onClick={() => { setView(v.id); if (v.id === "refunds") setStatus(""); setPage(1); }}
+                  className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all ${view === v.id ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>
+                  {v.label}{v.id === "refunds" && counts.refund_due > 0 ? ` (${counts.refund_due})` : ""}
                 </button>
               ))}
             </div>
@@ -533,7 +569,7 @@ export default function Appointments() {
           <div className="py-16 px-6 text-center">
             <FiInbox className="mx-auto text-gray-300" size={32} />
             <p className="text-gray-700 font-semibold mt-3">
-              {hasFilters ? "No appointments match these filters" : view === "today" ? "No visits booked for today" : "No appointments yet"}
+              {view === "refunds" ? "No refunds to pay back" : hasFilters ? "No appointments match these filters" : view === "today" ? "No visits booked for today" : "No appointments yet"}
             </p>
             <p className="text-gray-400 text-sm mt-1">Bookings made in the mobile app appear here within a minute.</p>
           </div>
@@ -554,7 +590,7 @@ export default function Appointments() {
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {list.map((a) => (
-                    <tr key={a.id} className={`hover:bg-gray-50/60 ${a.status === "cancelled" ? "opacity-60" : ""}`}>
+                    <tr key={a.id} className={`hover:bg-gray-50/60 ${a.status === "cancelled" && a.refund_status !== "due" ? "opacity-60" : ""}`}>
                       <td className="px-4 py-3 align-top"><DayCell a={a} /></td>
                       <td className="px-4 py-3 align-top">
                         <p className="font-semibold text-gray-800">{a.customer_name}</p>
@@ -566,9 +602,10 @@ export default function Appointments() {
                         <p className="text-gray-500 text-xs">{a.branch_name}</p>
                       </td>
                       <td className="px-4 py-3 align-top">
-                        <StatusSelect value={a.status} disabled={savingId === a.id} onChange={(s) => update(a, { status: s })} />
+                        <StatusSelect value={a.status} disabled={savingId === a.id} onChange={(s) => changeStatus(a, s)} />
                         {a.cancelled_by === "customer" && <p className="text-[11px] text-gray-400 mt-1">Cancelled in the app</p>}
                         <div><QueueChip q={a.queue} /></div>
+                        <MoneyChip a={a} busy={savingId === a.id} onPaid={(x) => update(x, { refund_status: "paid" })} />
                       </td>
                       <td className="px-4 py-3 align-top max-w-[260px]">
                         {a.note && <p className="text-gray-700 text-xs line-clamp-2" title={a.note}>“{a.note}”</p>}
@@ -599,7 +636,7 @@ export default function Appointments() {
             {/* Phone / tablet */}
             <div className="lg:hidden divide-y divide-gray-100">
               {list.map((a) => (
-                <div key={a.id} className={`p-4 ${a.status === "cancelled" ? "opacity-60" : ""}`}>
+                <div key={a.id} className={`p-4 ${a.status === "cancelled" && a.refund_status !== "due" ? "opacity-60" : ""}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold text-gray-900 truncate">{a.customer_name}</p>
@@ -615,6 +652,7 @@ export default function Appointments() {
                   {a.rescheduled_at && <RescheduledNote at={a.rescheduled_at} />}
                   {a.note && <p className="text-gray-700 text-xs mt-2">“{a.note}”</p>}
                   <QueueChip q={a.queue} />
+                  <MoneyChip a={a} busy={savingId === a.id} onPaid={(x) => update(x, { refund_status: "paid" })} />
                   {canCheckIn(a) && (
                     <button onClick={() => checkIn(a)} disabled={savingId === a.id}
                       className="mt-2 w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#04A9FF] text-white text-sm font-semibold disabled:opacity-60">
@@ -622,7 +660,7 @@ export default function Appointments() {
                     </button>
                   )}
                   <div className="flex items-center justify-between mt-3">
-                    <StatusSelect value={a.status} disabled={savingId === a.id} onChange={(s) => update(a, { status: s })} />
+                    <StatusSelect value={a.status} disabled={savingId === a.id} onChange={(s) => changeStatus(a, s)} />
                     <div className="flex items-center gap-1.5">
                       <ContactButtons a={a} />
                       <button onClick={() => setEditing(a)} title="Edit"
@@ -661,10 +699,16 @@ export default function Appointments() {
       {editing && (
         <EditDialog
           appointment={editing}
+          initialStatus={editing.nextStatus}
           saving={savingId === editing.id}
           onClose={() => setEditing(null)}
           onSave={async (changes) => { if (await update(editing, changes)) setEditing(null); }}
         />
+      )}
+
+      {managing && (
+        <DayManager api={api} initialBranch={staffBranch?.id || branch} branchLocked={branchLocked}
+          onClose={() => setManaging(false)} onToast={setToast} onChanged={() => load({ quiet: true })} />
       )}
 
       {toast && (

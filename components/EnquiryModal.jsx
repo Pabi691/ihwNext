@@ -139,10 +139,10 @@ export default function EnquiryModal({ open, onClose, cart, cartTotal }) {
 
         {done ? (
           <div className="px-6 py-10 text-center">
-            <div className="mx-auto w-14 h-14 rounded-full bg-green-100 text-green-600 flex items-center justify-center text-3xl">✓</div>
+            <div className="mx-auto w-14 h-14 rounded-full bg-green-100 text-green-600 flex items-center justify-center text-3xl contact-soon-blink">✓</div>
             <h2 id="enquiry-title" className="mt-4 text-lg font-bold text-gray-900">Thank you, {form.name.trim().split(" ")[0]}!</h2>
             <p className="mt-2 text-sm text-gray-600">
-              We&apos;ve received your enquiry. Our team will call you on <b>+91 {form.phone.replace(/\D/g, "").slice(-10)}</b> shortly.
+              We&apos;ve received your enquiry. <b>Indian Hair World</b> will contact you soon on <b>+91 {form.phone.replace(/\D/g, "").slice(-10)}</b>.
             </p>
             <button type="button" onClick={onClose} className={`mt-6 ${themeBgColor} text-white px-6 py-2.5 rounded-lg font-semibold`}>
               Done

@@ -19,6 +19,7 @@ import "swiper/css/navigation";
 import "owl.carousel/dist/assets/owl.carousel.min.css";
 import "owl.carousel/dist/assets/owl.theme.default.min.css";
 import "@/styles/FloatingContact.css";
+import "@/styles/ContactSoonPopup.css";
 import "@/styles/google-fonts.css"; // Poppins + Playfair Display, self-hosted (public/fonts)
 
 import { AuthProvider } from "@/components/user/AuthContext";
@@ -29,6 +30,7 @@ import { LoadingProvider } from "@/global/LoadingContext";
 import LoadingWrapper from "@/global/LoadingWrapper";
 // import GlobalSeo from "@/global/GlobalSeo";
 import FloatingContact from "@/components/FloatingContact";
+import ContactSoonPopup from "@/components/ContactSoonPopup";
 import SeasonalEffects from "@/components/seasonal/SeasonalEffects";
 import Loader from "@/components/Loader";
 import ScrollToTop from "@/components/ScrollToTop";
@@ -118,6 +120,7 @@ const MyApp = ({ Component, pageProps, pageSeoData }: AppProps & { pageSeoData: 
                 <RouteLoadingEvents />
                 <SeoHead seo={resolvedSeo} />
                 <FloatingContact />
+                <ContactSoonPopup />
                 <SeasonalEffects />
                 <Loader />
                 <LoadingWrapper>

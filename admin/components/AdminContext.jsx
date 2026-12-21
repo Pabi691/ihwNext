@@ -26,6 +26,8 @@ export const AdminProvider = ({ children }) => {
   const [authLoading, setAuthLoading] = useState(true);
   const [newLeadsCount, setNewLeadsCount] = useState(0);
   const [newAppointmentsCount, setNewAppointmentsCount] = useState(0);
+  // Leads who tapped "Call me" in the app and are waiting for a call.
+  const [callMeCount, setCallMeCount] = useState(0);
   const [newEnquiriesCount, setNewEnquiriesCount] = useState(0);
   // Front desk works at one branch: { locked, branch: { id, name } | null }
   // from /my_access. Null until it has loaded.
@@ -140,9 +142,21 @@ export const AdminProvider = ({ children }) => {
     setNewLeadsCount(count);
   }, []);
 
-  // Sidebar badges (Sales & Leads only). /crm_dashboard counts on the server;
-  // the full customer list is the fallback for an older backend.
+  // Sidebar badges (Sales & Leads only). /leads_summary is small enough to ask
+  // every minute, so "Call me" shows up while the CRM is open.
+  const refreshLeadsSummary = useCallback(async () => {
+    try {
+      const res = await api("get", "/leads_summary");
+      if (typeof res.data?.new_leads !== "number") return false;
+      setNewLeadsCount(res.data.new_leads);
+      setCallMeCount(Number(res.data.call_me) || 0);
+      return true;
+    } catch { return false; }
+  }, [api]);
+
+  // On an older backend: /crm_dashboard counts, or else the full customer list.
   const refreshNewLeadsCount = useCallback(async () => {
+    if (await refreshLeadsSummary()) return;
     try {
       const res = await api("get", "/crm_dashboard");
       const n = res.data?.sales?.new_leads;
@@ -152,7 +166,7 @@ export const AdminProvider = ({ children }) => {
       const res = await api("get", "/get_all_customers");
       setNewLeadsCountFromCustomers(Array.isArray(res.data?.customers) ? res.data.customers : []);
     } catch {}
-  }, [api, setNewLeadsCountFromCustomers]);
+  }, [api, refreshLeadsSummary, setNewLeadsCountFromCustomers]);
 
   const canSales = can("sales");
   const canQueue = can("queue");
@@ -184,12 +198,12 @@ export const AdminProvider = ({ children }) => {
     if (!adminToken || !(canSales || canQueue)) return;
     const refresh = () => {
       if (canQueue) refreshAppointmentsCount();
-      if (canSales) refreshEnquiriesCount();
+      if (canSales) { refreshEnquiriesCount(); refreshLeadsSummary(); }
     };
     refresh();
     const timer = setInterval(refresh, 60000);
     return () => clearInterval(timer);
-  }, [adminToken, canSales, canQueue, refreshAppointmentsCount, refreshEnquiriesCount]);
+  }, [adminToken, canSales, canQueue, refreshAppointmentsCount, refreshEnquiriesCount, refreshLeadsSummary]);
 
   return (
     <AdminContext.Provider value={{
@@ -199,6 +213,7 @@ export const AdminProvider = ({ children }) => {
       // until a Super Admin picks one). accessReady: /my_access has answered.
       accessReady: access !== null, branchLocked: !!access?.locked, staffBranch: access?.branch || null,
       newLeadsCount, setNewLeadsCount, refreshNewLeadsCount, setNewLeadsCountFromCustomers,
+      callMeCount, setCallMeCount,
       newAppointmentsCount, refreshAppointmentsCount,
       newEnquiriesCount, setNewEnquiriesCount, refreshEnquiriesCount,
     }}>

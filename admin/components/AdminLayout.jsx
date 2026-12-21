@@ -31,6 +31,8 @@ const BADGE_TONES = {
   leads: "animate-pulse bg-brand text-white",
   enquiries: "bg-emerald-500 text-white",
   appointments: "bg-amber-400 text-slate-950",
+  // Leads while a customer is waiting for a call ("Call me" in the app).
+  calls: "animate-pulse bg-rose-600 text-white",
 };
 
 function Badge({ kind, value, className = "" }) {
@@ -82,7 +84,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
   const pathname = router.pathname;
   const {
     adminUser, role, roleLabel, logout, can, branchLocked, staffBranch,
-    newLeadsCount, newAppointmentsCount, newEnquiriesCount,
+    newLeadsCount, callMeCount, newAppointmentsCount, newEnquiriesCount,
     refreshNewLeadsCount, refreshAppointmentsCount, refreshEnquiriesCount,
   } = useAdmin();
   // Front desk: which branch this login works at, next to the role.
@@ -106,7 +108,8 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
   const heading = here && here.item.href === pathname ? here.item.label : title;
   const allowed = !adminUser || canOpen(role, pathname);
   const avatar = adminUser?.name?.[0]?.toUpperCase() || "A";
-  const counts = { leads: newLeadsCount, appointments: newAppointmentsCount, enquiries: newEnquiriesCount };
+  const counts = { leads: newLeadsCount + callMeCount, appointments: newAppointmentsCount, enquiries: newEnquiriesCount };
+  const badgeKind = (kind) => (kind === "leads" && callMeCount > 0 ? "calls" : kind);
 
   // ---- saved sidebar state -------------------------------------------------
   useEffect(() => {
@@ -225,6 +228,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
 
   // ---- alerts (bell) ---------------------------------------------------------
   const alerts = [
+    can("sales") && { key: "calls", n: callMeCount, title: "customer to call", plural: "customers to call", hint: "Tapped “Call me” in the app", href: "/customers?status=call_me", tone: "rose" },
     can("sales") && { key: "leads", n: newLeadsCount, title: "new lead", hint: "Not opened yet", href: "/customers", tone: "brand" },
     can("sales") && { key: "enq", n: newEnquiriesCount, title: "new enquiry", plural: "new enquiries", hint: "From the website", href: "/enquiries", tone: "emerald" },
     can("queue") && { key: "appts", n: newAppointmentsCount, title: "appointment to confirm", plural: "appointments to confirm", hint: "Booked in the mobile app", href: "/appointments", tone: "amber" },
@@ -234,6 +238,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
     brand: "border-brand/25 bg-brand/10 text-brand",
     emerald: "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
     amber: "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    rose: "border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400",
   };
 
   // ---- phone tab bar -----------------------------------------------------------
@@ -351,7 +356,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
                             <ItemIcon className="h-3.5 w-3.5 shrink-0 opacity-80" />
                             <span className="truncate">{item.label}</span>
                           </span>
-                          <Badge kind={item.badge} value={counts[item.badge]} className="ml-2" />
+                          <Badge kind={badgeKind(item.badge)} value={counts[item.badge]} className="ml-2" />
                         </Link>
                       );
                     })}
@@ -558,7 +563,7 @@ export default function AdminLayout({ children, title = "Dashboard", onRefresh, 
                 <span className="relative">
                   <Icon className="h-5 w-5" />
                   {t.badge && counts[t.badge] > 0 && (
-                    <Badge kind={t.badge} value={counts[t.badge]} className="absolute -right-3 -top-2 !animate-none" />
+                    <Badge kind={badgeKind(t.badge)} value={counts[t.badge]} className="absolute -right-3 -top-2 !animate-none" />
                   )}
                 </span>
                 <span className="max-w-full truncate px-1">{t.short || t.label}</span>

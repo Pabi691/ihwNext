@@ -5,13 +5,18 @@ import { useRouter } from "next/router";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
+import { CALL_ME, CallDialog, CallHistory, CallMeButton, CallMeLine } from "@/components/leadCalls";
 import { FiSearch, FiChevronLeft, FiChevronRight, FiX, FiUser, FiPhone, FiMail, FiCalendar, FiShoppingBag, FiSend, FiArrowLeft, FiCheckCircle, FiAlertCircle, FiLayout, FiEdit2, FiShoppingCart } from "react-icons/fi";
 
 const PER_PAGE = 15;
 
+// "Call me" comes from the customer (a button in the app): staff can't pick it,
+// and can only change it after a call with a note (components/leadCalls.jsx).
 const LEAD_STATUSES = [
+  { value: CALL_ME, label: "Call me", badge: "bg-rose-600 text-white" },
   { value: "new", label: "New Lead", badge: "bg-blue-50 text-blue-700" },
   { value: "contacted", label: "Contacted", badge: "bg-amber-50 text-amber-700" },
+  { value: "not_answering", label: "Not answering", badge: "bg-gray-100 text-gray-700" },
   { value: "interested", label: "Interested", badge: "bg-purple-50 text-purple-700" },
   { value: "negotiation", label: "Negotiation", badge: "bg-indigo-50 text-indigo-700" },
   { value: "converted", label: "Converted", badge: "bg-green-50 text-green-700" },
@@ -19,7 +24,13 @@ const LEAD_STATUSES = [
 ];
 
 const getLeadStatus = (customer) =>
-  LEAD_STATUSES.find((s) => s.value === customer.lead_status) || LEAD_STATUSES[0];
+  LEAD_STATUSES.find((s) => s.value === (customer.lead_status || "new")) || LEAD_STATUSES[1];
+
+/** The statuses staff can choose for this lead. */
+const statusChoices = (customer) =>
+  LEAD_STATUSES.filter((s) => s.value !== CALL_ME || customer.lead_status === CALL_ME);
+
+const wantsCall = (customer) => customer.lead_status === CALL_ME;
 
 const hasNotes = (customer) => !!(customer.admin_notes && customer.admin_notes.trim());
 
@@ -193,7 +204,7 @@ function EmailComposer({ customer, onClose, onSuccess }) {
   );
 }
 
-function CustomerPanel({ customerId, onClose, api }) {
+function CustomerPanel({ customerId, onClose, api, onCall, refreshKey }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showEmail, setShowEmail] = useState(false);
@@ -473,6 +484,8 @@ function CustomerPanel({ customerId, onClose, api }) {
                 </div>
               )}
             </div>
+            <CallHistory api={api} customerId={customerId} refreshKey={refreshKey} onLog={(request) => onCall(data, request)} />
+
             {/* Admin Notes */}
             <div>
               <p className="text-xs text-gray-400 font-bold uppercase tracking-wide mb-3">
@@ -515,7 +528,7 @@ function CustomerPanel({ customerId, onClose, api }) {
 
 export default function Customers() {
   const { ready } = useAuthGuard();
-  const { api, setNewLeadsCount, setNewLeadsCountFromCustomers } = useAdmin();
+  const { api, setNewLeadsCount, setNewLeadsCountFromCustomers, callMeCount, setCallMeCount } = useAdmin();
   const router = useRouter();
   const [customers, setCustomers] = useState([]); // only the page on screen
   const [total, setTotal] = useState(0);
@@ -526,7 +539,13 @@ export default function Customers() {
   const [page, setPage] = useState(1);
   const [toggling, setToggling] = useState(null);
   const [updatingLead, setUpdatingLead] = useState(null);
+  const [leadError, setLeadError] = useState("");
   const [viewId, setViewId] = useState(null);
+  const [onlyCallMe, setOnlyCallMe] = useState(false);
+  const [callsReady, setCallsReady] = useState(false); // the server has the call list
+  const [calling, setCalling] = useState(null); // { customer, status } in the call dialog
+  const [callsKey, setCallsKey] = useState(0); // reloads the drawer's call list
+  const shownCallMe = useRef(0); // customers waiting, as of the list on screen
   const requestRef = useRef(0);
   // Only used with an older backend that ignores ?page and sends every lead.
   const legacyRef = useRef(null);
@@ -540,6 +559,11 @@ export default function Customers() {
     return () => clearTimeout(t);
   }, [search]);
 
+  // /customers?status=call_me (from the dashboard and the bell).
+  useEffect(() => {
+    if (router.isReady && router.query.status === CALL_ME) { setOnlyCallMe(true); setPage(1); }
+  }, [router.isReady, router.query.status]);
+
   // Load the page being opened, and nothing else.
   const loadPage = useCallback(async () => {
     const id = ++requestRef.current;
@@ -550,6 +574,7 @@ export default function Customers() {
       if (!legacyRef.current) {
         const params = new URLSearchParams({ page: String(page), per_page: String(PER_PAGE) });
         if (query) params.set("q", query);
+        if (onlyCallMe) params.set("lead_status", CALL_ME);
         const res = await api("get", `/get_all_customers?${params}`);
         if (!current()) return;
         const data = res.data || {};
@@ -559,6 +584,9 @@ export default function Customers() {
           const served = Number(data.pagination.current_page);
           if (served && served !== page) setPage(served);
           if (typeof data.new_leads === "number") setNewLeadsCount(data.new_leads);
+          setCallsReady(!!data.calls_ready);
+          shownCallMe.current = Number(data.call_me) || 0;
+          setCallMeCount(shownCallMe.current);
           setLoading(false);
           return;
         }
@@ -591,12 +619,17 @@ export default function Customers() {
       setLoadError("Couldn't load leads. Check your connection and try again.");
     }
     if (current()) setLoading(false);
-  }, [api, page, query, setNewLeadsCount, setNewLeadsCountFromCustomers]);
+  }, [api, page, query, onlyCallMe, setNewLeadsCount, setNewLeadsCountFromCustomers, setCallMeCount]);
 
   useEffect(() => {
     if (!ready) return;
     loadPage();
   }, [ready, loadPage]);
+
+  // Someone tapped "Call me" while this page is open: put them on the list.
+  useEffect(() => {
+    if (ready && callsReady && !calling && callMeCount > shownCallMe.current) loadPage();
+  }, [ready, callsReady, calling, callMeCount, loadPage]);
 
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
 
@@ -637,13 +670,42 @@ export default function Customers() {
 
   const isActive = (c) => c.is_active === 1 || c.is_active === "1" || c.is_active === true || c.status === 1 || c.status === "active";
 
+  // A call was saved, maybe with a new status.
+  const callSaved = ({ lead_status, call_me }) => {
+    const customer = calling.customer;
+    adjustBadge(customer, { ...customer, lead_status });
+    if (typeof call_me === "number") setCallMeCount(call_me);
+    setCalling(null);
+    setLeadError("");
+    setCallsKey((k) => k + 1);
+    loadPage();
+  };
+
   const updateLeadStatus = async (customer, newStatus) => {
+    // They asked for a call: call first, and write a note.
+    if (callsReady && wantsCall(customer) && !(customer.call_request?.calls > 0)) {
+      setCalling({ customer, status: newStatus });
+      return;
+    }
     setUpdatingLead(customer.id);
+    setLeadError("");
     try {
-      await api("post", `/update_customer_lead_status/${customer.id}`, { lead_status: newStatus });
+      const res = await api("post", `/update_customer_lead_status/${customer.id}`, { lead_status: newStatus });
+      // A refused status comes back as 200 with status: false.
+      if (!res.data?.status) throw new Error("refused");
       patchCustomer(customer.id, { lead_status: newStatus });
       adjustBadge(customer, { ...customer, lead_status: newStatus });
-    } catch {}
+      if (wantsCall(customer)) loadPage();
+    } catch (e) {
+      if (e?.response?.data?.code === "call_first") {
+        setUpdatingLead(null);
+        setCalling({ customer, status: newStatus });
+        return;
+      }
+      const label = LEAD_STATUSES.find((s) => s.value === newStatus)?.label || newStatus;
+      const who = customer.first_name || customer.name || "this lead";
+      setLeadError(`Couldn't change ${who} to "${label}". The status was not saved. Please try again.`);
+    }
     setUpdatingLead(null);
   };
 
@@ -668,10 +730,28 @@ export default function Customers() {
             className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-[#04A9FF] bg-white shadow-sm"
           />
         </div>
+        {(callsReady && (callMeCount > 0 || onlyCallMe)) && (
+          <div className="inline-flex flex-shrink-0 rounded-xl bg-gray-100 p-1">
+            {[[false, "All leads"], [true, `Call me (${callMeCount})`]].map(([value, label]) => (
+              <button key={label} onClick={() => { setOnlyCallMe(value); setPage(1); }}
+                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-all ${
+                  onlyCallMe === value ? (value ? "bg-rose-600 text-white shadow-sm" : "bg-white text-gray-900 shadow-sm") : value ? "text-rose-700" : "text-gray-500 hover:text-gray-800"
+                }`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="text-sm text-gray-400 font-medium whitespace-nowrap">
           {loading && !customers.length ? "Loading…" : loadError ? "" : `${total.toLocaleString("en-IN")} customer${total !== 1 ? "s" : ""}`}
         </div>
       </div>
+
+      {leadError && (
+        <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          <FiAlertCircle size={15} className="flex-shrink-0" /> {leadError}
+        </p>
+      )}
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         {loading && !customers.length ? (
@@ -684,7 +764,7 @@ export default function Customers() {
             </button>
           </div>
         ) : customers.length === 0 ? (
-          <div className="py-20 text-center text-gray-400 text-sm">{query ? `No customers match "${query}"` : "No customers found"}</div>
+          <div className="py-20 text-center text-gray-400 text-sm">{query ? `No customers match "${query}"` : onlyCallMe ? "No one is waiting for a call" : "No customers found"}</div>
         ) : (
           <div className={`transition-opacity ${loading ? "opacity-50 pointer-events-none" : ""}`} aria-busy={loading}>
             {/* Desktop table */}
@@ -707,7 +787,7 @@ export default function Customers() {
                     const noted = hasNotes(customer);
                     const newLead = isNewLead(customer) && !customer.admin_viewed_at;
                     return (
-                      <tr key={customer.id} className={`transition-colors ${noted ? "bg-amber-50/60 hover:bg-amber-50/90" : newLead ? "bg-blue-50/40 hover:bg-blue-50/70" : "hover:bg-gray-50/70"}`}>
+                      <tr key={customer.id} className={`transition-colors ${wantsCall(customer) ? "bg-rose-50 hover:bg-rose-50/80" : noted ? "bg-amber-50/60 hover:bg-amber-50/90" : newLead ? "bg-blue-50/40 hover:bg-blue-50/70" : "hover:bg-gray-50/70"}`}>
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center flex-shrink-0">
@@ -722,6 +802,7 @@ export default function Customers() {
                                 {noted && <FiEdit2 size={11} className="text-amber-500 flex-shrink-0" title="Has admin notes" />}
                               </div>
                               <p className="text-xs text-gray-400">{customer.email || "—"}</p>
+                              {wantsCall(customer) && <CallMeLine request={customer.call_request} className="max-w-xs" />}
                             </div>
                           </div>
                         </td>
@@ -739,7 +820,7 @@ export default function Customers() {
                             disabled={updatingLead === customer.id}
                             className={`text-xs font-semibold pl-2.5 pr-6 py-1.5 rounded-lg border-0 outline-none cursor-pointer disabled:opacity-60 ${getLeadStatus(customer).badge}`}
                           >
-                            {LEAD_STATUSES.map((s) => (
+                            {statusChoices(customer).map((s) => (
                               <option key={s.value} value={s.value}>{s.label}</option>
                             ))}
                           </select>
@@ -756,6 +837,9 @@ export default function Customers() {
                         </td>
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-2">
+                            {wantsCall(customer) && callsReady && (
+                              <CallMeButton request={customer.call_request} onClick={() => setCalling({ customer })} />
+                            )}
                             <button onClick={() => { setViewId(customer.id); handleMarkViewed(customer); }}
                               className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF] hover:bg-[#04A9FF]/20 transition-colors">
                               View
@@ -791,7 +875,7 @@ export default function Customers() {
                 const noted = hasNotes(customer);
                 const newLead = isNewLead(customer) && !customer.admin_viewed_at;
                 return (
-                  <div key={customer.id} className={`px-4 py-3.5 ${noted ? "bg-amber-50/60" : newLead ? "bg-blue-50/40" : ""}`}>
+                  <div key={customer.id} className={`px-4 py-3.5 ${wantsCall(customer) ? "bg-rose-50" : noted ? "bg-amber-50/60" : newLead ? "bg-blue-50/40" : ""}`}>
                     <div className="flex items-start gap-3">
                       <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center flex-shrink-0">
                         <span className="text-white text-xs font-bold">{initials(customer)}</span>
@@ -816,17 +900,21 @@ export default function Customers() {
                           onClick={(e) => e.stopPropagation()}
                           className={`mt-1 text-xs font-semibold pl-2 pr-5 py-0.5 rounded-md border-0 outline-none disabled:opacity-60 ${getLeadStatus(customer).badge}`}
                         >
-                          {LEAD_STATUSES.map((s) => (
+                          {statusChoices(customer).map((s) => (
                             <option key={s.value} value={s.value}>{s.label}</option>
                           ))}
                         </select>
+                        {wantsCall(customer) && <CallMeLine request={customer.call_request} className="mt-1" />}
                         <p className="text-xs text-gray-500 mt-0.5">{customer.mobile_number || customer.phone || "—"}</p>
                         {customer.cart_count > 0 && (
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-orange-50 text-orange-600">
                             <FiShoppingCart size={10} /> {customer.cart_count} in cart
                           </span>
                         )}
-                        <div className="flex items-center gap-2 mt-2">
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                          {wantsCall(customer) && callsReady && (
+                            <CallMeButton request={customer.call_request} onClick={() => setCalling({ customer })} />
+                          )}
                           <button onClick={() => { setViewId(customer.id); handleMarkViewed(customer); }}
                             className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF]">
                             View
@@ -874,7 +962,13 @@ export default function Customers() {
       )}
 
       {viewId && (
-        <CustomerPanel customerId={viewId} onClose={() => setViewId(null)} api={api} />
+        <CustomerPanel customerId={viewId} onClose={() => setViewId(null)} api={api} refreshKey={callsKey}
+          onCall={(customer, request) => setCalling({ customer: { ...customer, call_request: request } })} />
+      )}
+
+      {calling && (
+        <CallDialog api={api} customer={calling.customer} initialStatus={calling.status} statuses={statusChoices(calling.customer)}
+          onClose={() => setCalling(null)} onSaved={callSaved} />
       )}
     </AdminLayout>
   );

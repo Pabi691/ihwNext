@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "@/components/compat/router";
 import { ENV } from "@/config/env";
+import { showContactSoon } from "@/components/ContactSoonPopup";
 
 export default function ContactForm() {
   const [form, setForm] = useState({
@@ -72,6 +73,7 @@ export default function ContactForm() {
         window.gtag("event", "generate_lead", { lead_source: "contact_form" });
       }
       setStatus("Message sent successfully!");
+      showContactSoon({ name: form.name, phone: form.phone });
       setForm({ name: "", email: "", phone: "", message: "", website: "" });
       navigate('/thank-you-contact');
     } else {

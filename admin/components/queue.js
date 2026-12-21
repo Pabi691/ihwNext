@@ -220,6 +220,7 @@ export function printToken(t, branchName) {
   <div class="token">${esc(t.token)}</div>
   <div class="row"><b>${esc(t.customer_name)}</b></div>
   <div class="row">${esc(t.service_name || "")}</div>
+  ${t.specialist ? `<div class="row">Asked for: ${esc(t.specialist)}</div>` : ""}
   ${ahead ? `<div class="row">${esc(ahead)}</div>` : ""}
   <hr>
   <div class="row">${esc(new Date().toLocaleString("en-IN", { timeZone: TZ, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}</div>

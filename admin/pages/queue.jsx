@@ -13,7 +13,7 @@ import {
   FiAlertCircle, FiAlertTriangle, FiArrowDown, FiArrowUp, FiBell, FiCheck, FiCheckCircle, FiChevronRight,
   FiClock, FiCoffee, FiCopy, FiEdit3, FiExternalLink, FiLink, FiMapPin, FiMessageCircle,
   FiMoreHorizontal, FiPhone, FiPrinter, FiRefreshCw, FiRotateCcw, FiSearch, FiSettings, FiShare2,
-  FiSmartphone, FiStar, FiTrash2, FiTv, FiUser, FiUserPlus, FiUserX, FiVolume2, FiVolumeX, FiWifiOff, FiX, FiBarChart2, FiList,
+  FiSmartphone, FiStar, FiTrash2, FiTv, FiUser, FiUserCheck, FiUserPlus, FiUserX, FiVolume2, FiVolumeX, FiWifiOff, FiX, FiBarChart2, FiList,
   FiMessageSquare, FiScissors, FiCalendar, FiTag, FiXCircle, FiArrowRight, FiMinus, FiPlus,
 } from "react-icons/fi";
 
@@ -302,6 +302,30 @@ function SourceChip({ t }) {
   );
 }
 
+/** Who a walk-in customer asked for. */
+function SpecialistChip({ t }) {
+  if (!t.specialist) return null;
+  return (
+    <span title="The customer asked for this specialist"
+      className="inline-flex max-w-full items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 ring-1 ring-amber-200">
+      <FiUserCheck size={11} className="shrink-0" /> <span className="truncate">Asked for {t.specialist}</span>
+    </span>
+  );
+}
+
+/** Preferred specialist: walk-in customers only, from the branch's list. */
+function SpecialistSelect({ value, onChange, options }) {
+  return (
+    <label className="block">
+      <span className="text-xs font-semibold text-gray-600">Preferred specialist <span className="font-normal text-gray-400">(optional)</span></span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={`${input} mt-1 bg-white`}>
+        <option value="">Anyone</option>
+        {[...new Set([...options, ...(value ? [value] : [])])].map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function PriorityChip() {
   return (
     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-violet-50 text-violet-700 ring-1 ring-violet-200">
@@ -393,6 +417,7 @@ function WaitingCard({ t, last, now, settings, call, readOnly, busy, flash, bNam
           <SourceChip t={t} />
         </div>
         <div className="mt-1"><Progress t={t} /></div>
+        {t.specialist && <div className="mt-1"><SpecialistChip t={t} /></div>}
         <p className="text-gray-500 text-xs truncate mt-1">
           {t.service_name}{t.phone && <> · <span className="font-mono">+91 {t.phone}</span></>}
         </p>
@@ -463,6 +488,7 @@ function RoomCard({ counter, kind, split, tickets, mine, now, readOnly, busy, wa
               <p className="font-semibold text-gray-900 truncate">{t.customer_name}</p>
               <div className="mt-0.5"><Progress t={t} /></div>
               <p className="text-gray-500 text-xs truncate mt-1">{t.service_name}</p>
+              {t.specialist && <div className="mt-1"><SpecialistChip t={t} /></div>}
               <p className="text-gray-500 text-xs mt-1 flex items-center gap-1">
                 <FiClock size={11} /> {readOnly ? `Called at ${fmtTime(t.called_at)}` : `${fmtMinutes(minutesSince(t.called_at, now))} in room`}
                 {t.call_count > 1 && <span className="text-gray-400"> · called {t.call_count}×</span>}
@@ -550,6 +576,7 @@ function ChairTile({ chair, tickets, now, readOnly, busy, bName, onAct, onEdit, 
         <span className="text-sm font-semibold text-gray-800 truncate">{t.customer_name}</span>
       </div>
       <p className="text-gray-500 text-xs truncate">{t.service_name}</p>
+      {t.specialist && <div className="mt-1"><SpecialistChip t={t} /></div>}
       <p className="text-gray-500 text-xs mt-0.5 flex items-center gap-1">
         <FiClock size={11} /> {readOnly ? `Called at ${fmtTime(t.called_at)}` : `${fmtMinutes(minutesSince(t.called_at, now))} in chair`}
       </p>
@@ -646,6 +673,7 @@ function TicketDone({ ticket, bName, onAnother, onClose, onToast }) {
       <p className="text-6xl font-extrabold text-gray-900 tracking-tight leading-none mt-1">{ticket.token}</p>
       <p className="font-semibold text-gray-900 mt-3">{ticket.customer_name}</p>
       <p className="text-sm text-gray-500">{ticket.service_name}</p>
+      {ticket.specialist && <div className="mt-1.5"><SpecialistChip t={ticket} /></div>}
       {aheadText(ticket) && (
         <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-sky-50 text-sky-700 px-3 py-1 text-sm font-semibold">
           <FiClock size={13} /> {aheadText(ticket)}
@@ -669,14 +697,14 @@ function TicketDone({ ticket, bName, onAnother, onClose, onToast }) {
   );
 }
 
-function CheckinDialog({ api, branch, expected, initialTicket, onClose, onChanged, onToast, onShowTicket }) {
+function CheckinDialog({ api, branch, expected, specialists = [], initialTicket, onClose, onChanged, onToast, onShowTicket }) {
   const bName = branchName(branch);
   const [mode, setMode] = useState(initialTicket ? "done" : expected.length ? "booked" : "walkin");
   const [ticket, setTicket] = useState(initialTicket || null);
   const [q, setQ] = useState("");
   const [remote, setRemote] = useState(null);
   const [priority, setPriority] = useState(false);
-  const blank = { customer_name: "", phone: "", here: "consult", service_id: "servicing", note: "" };
+  const blank = { customer_name: "", phone: "", here: "consult", service_id: "servicing", note: "", specialist: "" };
   const [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -725,7 +753,8 @@ function CheckinDialog({ api, branch, expected, initialTicket, onClose, onChange
     const service = form.here === "consult"
       ? SERVICES.find((s) => s.id === "consultation")
       : SERVICE_ONLY.find((s) => s.id === form.service_id) || SERVICE_ONLY[0];
-    submit({ customer_name: form.customer_name, phone: form.phone, service_id: service.id, service_name: service.name, note: form.note });
+    submit({ customer_name: form.customer_name, phone: form.phone, service_id: service.id, service_name: service.name, note: form.note,
+      ...(form.specialist ? { specialist: form.specialist } : {}) });
   };
 
   const another = () => { setTicket(null); setForm(blank); setPriority(false); setQ(""); setMode(expected.length ? "booked" : "walkin"); };
@@ -869,6 +898,9 @@ function CheckinDialog({ api, branch, expected, initialTicket, onClose, onChange
               </div>
             )}
           </div>
+          {specialists.length > 0 && (
+            <SpecialistSelect value={form.specialist} options={specialists} onChange={(v) => setForm({ ...form, specialist: v })} />
+          )}
           <label className="block">
             <span className="text-xs font-semibold text-gray-600">Note <span className="font-normal text-gray-400">(only staff see it)</span></span>
             <input value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })}
@@ -883,18 +915,22 @@ function CheckinDialog({ api, branch, expected, initialTicket, onClose, onChange
   );
 }
 
-function EditDialog({ ticket, onClose, onSave, saving }) {
+function EditDialog({ ticket, specialists = [], onClose, onSave, saving }) {
   const [form, setForm] = useState({
     customer_name: ticket.customer_name || "",
     phone: ticket.phone || "",
     service_id: SERVICES.find((s) => s.id === ticket.service_id || s.name === ticket.service_name)?.id || "other",
     note: ticket.note || "",
+    specialist: ticket.specialist || "",
   });
+  // Online bookings don't choose a specialist.
+  const canChoose = ticket.source === "walk_in" && (specialists.length > 0 || !!ticket.specialist);
   const save = (e) => {
     e.preventDefault();
     const s = SERVICES.find((x) => x.id === form.service_id);
     const keepName = form.service_id === "other" && ticket.service_name && !SERVICES.some((x) => x.name === ticket.service_name);
-    onSave({ customer_name: form.customer_name, phone: form.phone, note: form.note, service_id: s.id, service_name: keepName ? ticket.service_name : s.name });
+    onSave({ customer_name: form.customer_name, phone: form.phone, note: form.note, service_id: s.id, service_name: keepName ? ticket.service_name : s.name,
+      ...(canChoose && form.specialist !== (ticket.specialist || "") ? { specialist: form.specialist } : {}) });
   };
   return (
     <Modal title={`Edit token ${ticket.token}`} subtitle={ticket.customer_name} onClose={onClose}
@@ -915,6 +951,7 @@ function EditDialog({ ticket, onClose, onSave, saving }) {
           <span className="text-xs font-semibold text-gray-600">Service</span>
           <div className="mt-1.5"><ServicePicker value={form.service_id} onChange={(id) => setForm({ ...form, service_id: id })} /></div>
         </div>
+        {canChoose && <SpecialistSelect value={form.specialist} options={specialists} onChange={(v) => setForm({ ...form, specialist: v })} />}
         <label className="block">
           <span className="text-xs font-semibold text-gray-600">Note <span className="font-normal text-gray-400">(only staff see it)</span></span>
           <textarea rows={2} maxLength={500} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className={`${input} mt-1`} />
@@ -1163,6 +1200,26 @@ function SettingsDialog({ api, branch, onClose, onSaved }) {
                   <p className="mt-3 text-xs text-sky-800 bg-sky-50 ring-1 ring-sky-200 rounded-lg px-2.5 py-1.5">
                     {switched.join(", ")} {switched.length === 1 ? "is" : "are"} now set to Consultation, so service customers go to the chairs. Change it back above if a room also does services.
                   </p>
+                )}
+              </div>
+            )}
+            {Array.isArray(b.specialists) && (
+              <div className="mt-5 rounded-2xl border border-gray-100 p-4">
+                <h4 className="font-bold text-gray-900 text-sm">Specialists at {bName}</h4>
+                <p className="text-xs text-gray-500 mt-0.5 mb-3">Walk-in customers can ask for one of them when you give a token. Online bookings can&apos;t choose; the app tells customers they can when they walk in.</p>
+                <div className="space-y-2">
+                  {b.specialists.map((name, i) => (
+                    <div key={i} className="flex gap-2">
+                      <input value={name} maxLength={60} placeholder="Name" aria-label={`Specialist ${i + 1}`}
+                        onChange={(e) => setB({ specialists: b.specialists.map((x, k) => (k === i ? e.target.value : x)) })} className={`${input} min-w-0`} />
+                      <button type="button" onClick={() => setB({ specialists: b.specialists.filter((_, k) => k !== i) })} aria-label={`Remove ${name || "this specialist"}`}
+                        className="w-11 shrink-0 inline-flex items-center justify-center rounded-xl border border-gray-200 text-gray-400 hover:text-rose-600"><FiTrash2 size={15} /></button>
+                    </div>
+                  ))}
+                </div>
+                {b.specialists.length < 30 && (
+                  <button type="button" onClick={() => setB({ specialists: [...b.specialists, ""] })}
+                    className="mt-2 text-sm font-semibold text-[#04A9FF] hover:underline">+ Add a specialist</button>
                 )}
               </div>
             )}
@@ -2174,12 +2231,12 @@ export default function QueuePage() {
       )}
 
       {dialog?.type === "checkin" && (
-        <CheckinDialog api={api} branch={branch} expected={expected} initialTicket={dialog.ticket}
+        <CheckinDialog api={api} branch={branch} expected={expected} specialists={data?.specialists} initialTicket={dialog.ticket}
           onClose={() => setDialog(null)} onChanged={() => load({ quiet: true })}
           onToast={(text) => setToast({ ok: true, text })} onShowTicket={(t) => flash(t.id)} />
       )}
       {dialog?.type === "edit" && (
-        <EditDialog ticket={dialog.ticket} saving={busy === `${dialog.ticket.id}:update`} onClose={() => setDialog(null)}
+        <EditDialog ticket={dialog.ticket} specialists={data?.specialists} saving={busy === `${dialog.ticket.id}:update`} onClose={() => setDialog(null)}
           onSave={async (changes) => { if (await act(dialog.ticket, "update", changes)) setDialog(null); }} />
       )}
       {dialog?.type === "next" && (

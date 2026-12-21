@@ -6,11 +6,11 @@ import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import {
   appColors, contrast, isHex, todayInIndia, formatDay, hourLabel, slotTimes, timeLabel, arrivalFor,
-  DEFAULT_ACCENT, DEFAULT_PRIMARY,
+  DEFAULT_ACCENT, DEFAULT_PRIMARY, SERVICE_GROUPS,
 } from "@/components/mobileApp";
 import {
   FiSmartphone, FiDroplet, FiBell, FiHome, FiCalendar, FiPhone, FiArrowUp, FiArrowDown,
-  FiCheckCircle, FiAlertCircle, FiRotateCcw, FiX, FiPlus, FiSun, FiMoon, FiStar, FiInfo,
+  FiCheckCircle, FiAlertCircle, FiRotateCcw, FiX, FiPlus, FiSun, FiMoon, FiStar, FiInfo, FiCreditCard, FiTrash2,
 } from "react-icons/fi";
 
 const PRESETS = [
@@ -157,6 +157,75 @@ function SlotSettings({ booking, errors, set, setSlots }) {
   );
 }
 
+/** Services customers pay for when they book, with their prices, for men and women. */
+function PaidServices({ services, errors, payments, onChange }) {
+  const change = (index, values) => onChange(services.map((s, i) => (i === index ? { ...s, ...values } : s)));
+  const add = (group) => onChange([...services, { id: "", group, name: "", price: null, enabled: true }]);
+  const live = services.filter((s) => s.enabled && s.price > 0).length;
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3">
+        <div>
+          <p className="text-sm font-semibold text-gray-800">Free consultation</p>
+          <p className="text-xs text-gray-500">Always first in the app, with no payment.</p>
+        </div>
+        <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">Free</span>
+      </div>
+
+      {SERVICE_GROUPS.map((group) => (
+        <div key={group.id}>
+          <p className="text-xs font-semibold text-gray-600">{group.label}</p>
+          <ul className="mt-2 space-y-2">
+            {services.map((s, i) => s.group === group.id && (
+              <li key={i} className="rounded-xl border border-gray-100 p-2.5">
+                <div className="flex items-center gap-2">
+                  <input value={s.name} maxLength={60} onChange={(e) => change(i, { name: e.target.value })} placeholder="Service name" aria-label={`${group.label}: service name`}
+                    className={`min-w-0 flex-1 ${inputCls(errors[`booking.services.${i}.name`])}`} />
+                  <div className="relative w-28 flex-shrink-0">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₹</span>
+                    <input type="number" min={1} step={1} inputMode="numeric" value={s.price ?? ""} placeholder="Price" aria-label={`Price of ${s.name || "this service"}`}
+                      onChange={(e) => change(i, { price: e.target.value === "" ? null : Number(e.target.value) })}
+                      className={`pl-7 ${inputCls(errors[`booking.services.${i}.price`])}`} />
+                  </div>
+                  <button type="button" role="switch" aria-checked={s.enabled} aria-label={`Show ${s.name || "this service"} in the app`} onClick={() => change(i, { enabled: !s.enabled })}
+                    className={`relative h-5 w-9 flex-shrink-0 rounded-full transition-colors ${s.enabled ? "bg-[#04A9FF]" : "bg-gray-300"}`}>
+                    <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${s.enabled ? "translate-x-4" : ""}`} />
+                  </button>
+                  <button type="button" aria-label={`Remove ${s.name || "this service"}`} title="Remove" onClick={() => onChange(services.filter((_, j) => j !== i))}
+                    className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-600"><FiTrash2 size={14} /></button>
+                </div>
+                {errors[`booking.services.${i}.name`] || errors[`booking.services.${i}.price`] ? (
+                  <p className="mt-1 text-xs text-rose-600">{errors[`booking.services.${i}.name`] || errors[`booking.services.${i}.price`]}</p>
+                ) : !s.enabled ? (
+                  <p className="mt-1 text-xs text-gray-400">Off: not shown in the app.</p>
+                ) : !(s.price > 0) ? (
+                  <p className="mt-1 text-xs text-amber-700">Set a price to show it in the app.</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => add(group.id)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04A9FF] hover:underline">
+            <FiPlus size={13} /> Add a service for {group.label.toLowerCase()}
+          </button>
+        </div>
+      ))}
+      {errors["booking.services"] && <p className="text-xs text-rose-600">{errors["booking.services"]}</p>}
+
+      <p className="text-xs text-gray-500">
+        {live ? `${live} paid service${live === 1 ? "" : "s"} in the app.` : "The app shows only the free consultation until a service has a price."} A new
+        price counts for bookings made after you save.
+      </p>
+      {payments && !payments.checked && (
+        <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+          <FiAlertCircle size={14} className="mt-0.5 flex-shrink-0" />
+          <span>The server can't check payments yet: the Razorpay secret key is missing (RAZORPAY_KEY_SECRET in the backend's .env file). Until then,
+            paid bookings come in marked “Payment not checked yet” and you check them in Razorpay yourself.</span>
+        </p>
+      )}
+    </>
+  );
+}
+
 function ColorField({ label, value, presets, onChange, error, note }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
@@ -293,6 +362,7 @@ export default function MobileApp() {
   const [defaults, setDefaults] = useState(null);
   const [labels, setLabels] = useState({});
   const [festival, setFestival] = useState(null);
+  const [payments, setPayments] = useState(null); // { ready, checked } for the paid services
   const [updatedAt, setUpdatedAt] = useState(null);
   const [errors, setErrors] = useState({});
   const [loadError, setLoadError] = useState("");
@@ -314,6 +384,7 @@ export default function MobileApp() {
       setDefaults(d.defaults);
       setLabels(d.sections || {});
       setFestival(d.festival || null);
+      setPayments(d.payments || null);
       setUpdatedAt(d.updated_at);
       setCustomLink(!!d.config.announcement.link && !LINKS.some((l) => l.value === d.config.announcement.link));
     } catch (e) {
@@ -587,6 +658,12 @@ export default function MobileApp() {
                 <Field label="Arrival note" error={errors["booking.arrival_note"]} count={config.booking.arrival_note.length} max={300}>
                   <textarea rows={3} value={config.booking.arrival_note} onChange={(e) => set("booking.arrival_note", e.target.value)} className={inputCls(errors["booking.arrival_note"])} />
                 </Field>
+                {config.booking.slots_enabled && (
+                  <Field label="Small delays" error={errors["booking.delay_note"]} count={(config.booking.delay_note || "").length} max={200}
+                    hint="Shown under the visit time. Leave empty to hide it. To say an hour is late today, use Appointments → Manage a day.">
+                    <textarea rows={2} value={config.booking.delay_note || ""} onChange={(e) => set("booking.delay_note", e.target.value)} className={inputCls(errors["booking.delay_note"])} />
+                  </Field>
+                )}
                 <div>
                   <p className="text-xs font-semibold text-gray-600">Closed days</p>
                   <p className="text-xs text-gray-400">Customers can't pick these days, e.g. holidays.</p>
@@ -617,6 +694,13 @@ export default function MobileApp() {
                   hint="Sent to the admin email address set on the server, the same one that gets new orders." />
               </Card>
 
+              {/* Paid services */}
+              {Array.isArray(config.booking.services) && payments?.ready && (
+                <Card icon={FiCreditCard} title="Services and prices" description="What customers can book in the app. Services with a price are paid online before the booking is made.">
+                  <PaidServices services={config.booking.services} errors={errors} payments={payments} onChange={(v) => set("booking.services", v)} />
+                </Card>
+              )}
+
               {/* Contact */}
               <Card icon={FiPhone} title="Contact" description="Used by the app's Call and WhatsApp buttons (branch numbers stay as they are).">
                 <div className="grid sm:grid-cols-2 gap-4">
@@ -627,6 +711,11 @@ export default function MobileApp() {
                     <input value={config.contact.whatsapp} onChange={(e) => set("contact.whatsapp", e.target.value)} className={inputCls(errors["contact.whatsapp"])} />
                   </Field>
                 </div>
+                {"call_me" in config.contact && (
+                  <Toggle checked={config.contact.call_me} onChange={(v) => set("contact.call_me", v)}
+                    label="“Call me” button in the app"
+                    hint="Customers who are signed in can ask for a call. They appear in Leads as “Call me” until you have called them and added a note." />
+                )}
               </Card>
             </div>
 
