@@ -16,23 +16,36 @@ const NO_FILTERS = { status: "", gender: "", cart: "", notes: "", opened: "", jo
 
 // "Call me" comes from the customer (a button in the app): staff can't pick it,
 // and can only change it after a call with a note (components/leadCalls.jsx).
+// `retired`: no longer offered, but leads already on it keep showing it.
+// Each value must also be in LeadCalls::STAFF_STATUSES and ActivityMap (backend).
 const LEAD_STATUSES = [
   { value: CALL_ME, label: "Call me", badge: "bg-rose-600 text-white" },
   { value: "new", label: "New Lead", badge: "bg-blue-50 text-blue-700" },
   { value: "contacted", label: "Contacted", badge: "bg-amber-50 text-amber-700" },
   { value: "not_answering", label: "Not answering", badge: "bg-gray-100 text-gray-700" },
+  { value: "callback_required", label: "Call back required", badge: "bg-orange-50 text-orange-700" },
+  { value: "invalid_number", label: "Invalid number", badge: "bg-pink-50 text-pink-700" },
   { value: "interested", label: "Interested", badge: "bg-purple-50 text-purple-700" },
+  { value: "asking_offer", label: "Asking for offer", badge: "bg-yellow-50 text-yellow-800" },
   { value: "negotiation", label: "Negotiation", badge: "bg-indigo-50 text-indigo-700" },
-  { value: "converted", label: "Converted", badge: "bg-green-50 text-green-700" },
+  { value: "converted_online", label: "Converted – Online", badge: "bg-emerald-50 text-emerald-700" },
+  { value: "converted_offline", label: "Converted – Offline (Branch)", badge: "bg-teal-50 text-teal-700" },
+  // Before the Online / Offline split (2026-12-22).
+  { value: "converted", label: "Converted", badge: "bg-green-50 text-green-700", retired: true },
   { value: "lost", label: "Lost", badge: "bg-red-50 text-red-700" },
 ];
+
+// A dropdown only as wide as the option it shows (Chrome/Edge), not its longest
+// option, so "Converted – Offline (Branch)" doesn't widen every row's status.
+// Other browsers just keep the old sizing.
+const FIT = "[field-sizing:content]";
 
 const getLeadStatus = (customer) =>
   LEAD_STATUSES.find((s) => s.value === (customer.lead_status || "new")) || LEAD_STATUSES[1];
 
 /** The statuses staff can choose for this lead. */
 const statusChoices = (customer) =>
-  LEAD_STATUSES.filter((s) => s.value !== CALL_ME || customer.lead_status === CALL_ME);
+  LEAD_STATUSES.filter((s) => !(s.value === CALL_ME || s.retired) || s.value === customer.lead_status);
 
 const wantsCall = (customer) => customer.lead_status === CALL_ME;
 
@@ -41,7 +54,7 @@ const hasNotes = (customer) => !!(customer.admin_notes && customer.admin_notes.t
 const isNewLead = (customer) => !customer.lead_status || customer.lead_status === "new";
 
 const FILTER_SELECTS = [
-  { key: "status", label: "Status", options: [["", "All"], ...LEAD_STATUSES.map((s) => [s.value, s.label])] },
+  { key: "status", label: "Status", options: [["", "All"], ...LEAD_STATUSES.map((s) => [s.value, s.retired ? `${s.label} (old)` : s.label])] },
   { key: "gender", label: "Gender", options: [["", "All"], ["male", "Male"], ["female", "Female"], ["other", "Other"], ["none", "Not given"]] },
   { key: "cart", label: "Cart", options: [["", "All"], ["yes", "Has items"], ["no", "Empty"]] },
   { key: "notes", label: "Notes", options: [["", "All"], ["yes", "Has notes"], ["no", "No notes"]] },
@@ -698,7 +711,7 @@ const LeadRow = memo(function LeadRow({ customer, act, busy, toggling, callsRead
           value={customer.lead_status || "new"}
           onChange={(e) => act.status(customer, e.target.value)}
           disabled={busy}
-          className={`text-xs font-semibold pl-2.5 pr-6 py-1.5 rounded-lg border-0 outline-none cursor-pointer disabled:opacity-60 ${getLeadStatus(customer).badge}`}
+          className={`${FIT} text-xs font-semibold pl-2.5 pr-6 py-1.5 rounded-lg border-0 outline-none cursor-pointer disabled:opacity-60 ${getLeadStatus(customer).badge}`}
         >
           {statusChoices(customer).map((s) => (
             <option key={s.value} value={s.value}>{s.label}</option>
@@ -775,7 +788,7 @@ const LeadCard = memo(function LeadCard({ customer, act, busy, toggling, callsRe
             onChange={(e) => act.status(customer, e.target.value)}
             disabled={busy}
             onClick={(e) => e.stopPropagation()}
-            className={`mt-1 text-xs font-semibold pl-2 pr-5 py-0.5 rounded-md border-0 outline-none disabled:opacity-60 ${getLeadStatus(customer).badge}`}
+            className={`${FIT} mt-1 text-xs font-semibold pl-2 pr-5 py-0.5 rounded-md border-0 outline-none disabled:opacity-60 ${getLeadStatus(customer).badge}`}
           >
             {statusChoices(customer).map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
@@ -1092,7 +1105,7 @@ export default function Customers() {
             <label key={key} className={`inline-flex items-center gap-1 rounded-xl border py-0.5 pl-3 pr-1 text-xs shadow-sm transition-colors ${on ? "border-[#04A9FF] bg-[#04A9FF]/10" : "border-gray-200 bg-white"}`}>
               <span className={on ? "font-semibold text-[#04A9FF]" : "text-gray-500"}>{label}</span>
               <select value={filters[key]} onChange={(e) => setFilter(key, e.target.value)} aria-label={`Filter by ${label.toLowerCase()}`}
-                className={`cursor-pointer rounded-lg bg-transparent py-1 pr-1 text-xs font-semibold outline-none ${on ? "text-[#04A9FF]" : "text-gray-800"}`}>
+                className={`${FIT} cursor-pointer rounded-lg bg-transparent py-1 pr-1 text-xs font-semibold outline-none ${on ? "text-[#04A9FF]" : "text-gray-800"}`}>
                 {options.map(([value, text]) => <option key={value || "all"} value={value}>{text}</option>)}
               </select>
             </label>

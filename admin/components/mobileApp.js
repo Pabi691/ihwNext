@@ -135,7 +135,10 @@ export const ARRIVAL_TIME_SLOT = {
 
 // ---- Paid services and refunds ---------------------------------------------------
 
-/** Who a paid service is for (backend MobileAppConfig::SERVICE_GROUPS). */
+/**
+ * Who servicing and its add-ons are for (backend MobileAppConfig::SERVICE_GROUPS);
+ * `booking.services` holds the servicing of each group, `booking.addons` its extras.
+ */
 export const SERVICE_GROUPS = [{ id: "men", label: "Men" }, { id: "women", label: "Women" }];
 
 // The server works refunds out (backend app/Support/BookingRefund.php). Keep the

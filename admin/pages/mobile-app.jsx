@@ -157,11 +157,48 @@ function SlotSettings({ booking, errors, set, setSlots }) {
   );
 }
 
-/** Services customers pay for when they book, with their prices, for men and women. */
-function PaidServices({ services, errors, payments, onChange }) {
-  const change = (index, values) => onChange(services.map((s, i) => (i === index ? { ...s, ...values } : s)));
-  const add = (group) => onChange([...services, { id: "", group, name: "", price: null, enabled: true }]);
-  const live = services.filter((s) => s.enabled && s.price > 0).length;
+/** One row of the price list: name, price, on/off and (for add-ons) remove. */
+function PriceRow({ item, path, errors, what, onChange, onRemove }) {
+  const nameError = errors[`${path}.name`];
+  const priceError = errors[`${path}.price`];
+  return (
+    <li className="rounded-xl border border-gray-100 p-2.5">
+      <div className="flex items-center gap-2">
+        <input value={item.name} maxLength={60} onChange={(e) => onChange({ name: e.target.value })} placeholder={what === "add-on" ? "Add-on name" : "Service name"} aria-label={`${what} name`}
+          className={`min-w-0 flex-1 ${inputCls(nameError)}`} />
+        <div className="relative w-28 flex-shrink-0">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₹</span>
+          <input type="number" min={1} step={1} inputMode="numeric" value={item.price ?? ""} placeholder="Price" aria-label={`Price of ${item.name || `this ${what}`}`}
+            onChange={(e) => onChange({ price: e.target.value === "" ? null : Number(e.target.value) })}
+            className={`pl-7 ${inputCls(priceError)}`} />
+        </div>
+        <button type="button" role="switch" aria-checked={item.enabled} aria-label={`Show ${item.name || `this ${what}`} in the app`} onClick={() => onChange({ enabled: !item.enabled })}
+          className={`relative h-5 w-9 flex-shrink-0 rounded-full transition-colors ${item.enabled ? "bg-[#04A9FF]" : "bg-gray-300"}`}>
+          <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${item.enabled ? "translate-x-4" : ""}`} />
+        </button>
+        {onRemove ? (
+          <button type="button" aria-label={`Remove ${item.name || `this ${what}`}`} title="Remove" onClick={onRemove}
+            className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-600"><FiTrash2 size={14} /></button>
+        ) : <span className="w-7 flex-shrink-0" />}
+      </div>
+      {nameError || priceError ? (
+        <p className="mt-1 text-xs text-rose-600">{nameError || priceError}</p>
+      ) : !item.enabled ? (
+        <p className="mt-1 text-xs text-gray-400">Off: not shown in the app.</p>
+      ) : !(item.price > 0) ? (
+        <p className="mt-1 text-xs text-amber-700">Set a price to show it in the app.</p>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * What customers pay for when they book: servicing for men and for women
+ * (always included), and the add-ons they can choose with it.
+ */
+function PaidServices({ services, addons, errors, payments, onServices, onAddons }) {
+  const live = (s) => s.enabled && s.price > 0;
+  const groupsLive = SERVICE_GROUPS.filter((g) => services.some((s) => s.group === g.id && live(s))).length;
   return (
     <>
       <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3">
@@ -175,45 +212,33 @@ function PaidServices({ services, errors, payments, onChange }) {
       {SERVICE_GROUPS.map((group) => (
         <div key={group.id}>
           <p className="text-xs font-semibold text-gray-600">{group.label}</p>
-          <ul className="mt-2 space-y-2">
+          <p className="mt-0.5 text-[11px] text-gray-400">Always included</p>
+          <ul className="mt-1.5 space-y-2">
             {services.map((s, i) => s.group === group.id && (
-              <li key={i} className="rounded-xl border border-gray-100 p-2.5">
-                <div className="flex items-center gap-2">
-                  <input value={s.name} maxLength={60} onChange={(e) => change(i, { name: e.target.value })} placeholder="Service name" aria-label={`${group.label}: service name`}
-                    className={`min-w-0 flex-1 ${inputCls(errors[`booking.services.${i}.name`])}`} />
-                  <div className="relative w-28 flex-shrink-0">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₹</span>
-                    <input type="number" min={1} step={1} inputMode="numeric" value={s.price ?? ""} placeholder="Price" aria-label={`Price of ${s.name || "this service"}`}
-                      onChange={(e) => change(i, { price: e.target.value === "" ? null : Number(e.target.value) })}
-                      className={`pl-7 ${inputCls(errors[`booking.services.${i}.price`])}`} />
-                  </div>
-                  <button type="button" role="switch" aria-checked={s.enabled} aria-label={`Show ${s.name || "this service"} in the app`} onClick={() => change(i, { enabled: !s.enabled })}
-                    className={`relative h-5 w-9 flex-shrink-0 rounded-full transition-colors ${s.enabled ? "bg-[#04A9FF]" : "bg-gray-300"}`}>
-                    <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${s.enabled ? "translate-x-4" : ""}`} />
-                  </button>
-                  <button type="button" aria-label={`Remove ${s.name || "this service"}`} title="Remove" onClick={() => onChange(services.filter((_, j) => j !== i))}
-                    className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-600"><FiTrash2 size={14} /></button>
-                </div>
-                {errors[`booking.services.${i}.name`] || errors[`booking.services.${i}.price`] ? (
-                  <p className="mt-1 text-xs text-rose-600">{errors[`booking.services.${i}.name`] || errors[`booking.services.${i}.price`]}</p>
-                ) : !s.enabled ? (
-                  <p className="mt-1 text-xs text-gray-400">Off: not shown in the app.</p>
-                ) : !(s.price > 0) ? (
-                  <p className="mt-1 text-xs text-amber-700">Set a price to show it in the app.</p>
-                ) : null}
-              </li>
+              <PriceRow key={i} item={s} path={`booking.services.${i}`} errors={errors} what="service"
+                onChange={(values) => onServices(services.map((x, j) => (j === i ? { ...x, ...values } : x)))} />
             ))}
           </ul>
-          <button type="button" onClick={() => add(group.id)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04A9FF] hover:underline">
-            <FiPlus size={13} /> Add a service for {group.label.toLowerCase()}
+          <p className="mt-3 text-[11px] text-gray-400">Add-ons the customer can choose with it</p>
+          <ul className="mt-1.5 space-y-2">
+            {addons.map((a, i) => a.group === group.id && (
+              <PriceRow key={i} item={a} path={`booking.addons.${i}`} errors={errors} what="add-on"
+                onChange={(values) => onAddons(addons.map((x, j) => (j === i ? { ...x, ...values } : x)))}
+                onRemove={() => onAddons(addons.filter((_, j) => j !== i))} />
+            ))}
+          </ul>
+          <button type="button" onClick={() => onAddons([...addons, { id: "", group: group.id, name: "", price: null, enabled: true }])}
+            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04A9FF] hover:underline">
+            <FiPlus size={13} /> Add an add-on for {group.label.toLowerCase()}
           </button>
         </div>
       ))}
-      {errors["booking.services"] && <p className="text-xs text-rose-600">{errors["booking.services"]}</p>}
+      {(errors["booking.services"] || errors["booking.addons"]) && <p className="text-xs text-rose-600">{errors["booking.services"] || errors["booking.addons"]}</p>}
 
       <p className="text-xs text-gray-500">
-        {live ? `${live} paid service${live === 1 ? "" : "s"} in the app.` : "The app shows only the free consultation until a service has a price."} A new
-        price counts for bookings made after you save.
+        {groupsLive
+          ? `Servicing is in the app for ${groupsLive === 2 ? "men and women" : SERVICE_GROUPS.find((g) => services.some((s) => s.group === g.id && live(s))).label.toLowerCase()}. Add-ons show with it once they have a price.`
+          : "The app shows only the free consultation until servicing has a price."} A new price counts for bookings made after you save.
       </p>
       {payments && !payments.checked && (
         <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
@@ -696,8 +721,9 @@ export default function MobileApp() {
 
               {/* Paid services */}
               {Array.isArray(config.booking.services) && payments?.ready && (
-                <Card icon={FiCreditCard} title="Services and prices" description="What customers can book in the app. Services with a price are paid online before the booking is made.">
-                  <PaidServices services={config.booking.services} errors={errors} payments={payments} onChange={(v) => set("booking.services", v)} />
+                <Card icon={FiCreditCard} title="Services and prices" description="What customers can book in the app: servicing, with any add-ons they choose. It is paid online before the booking is made.">
+                  <PaidServices services={config.booking.services} addons={Array.isArray(config.booking.addons) ? config.booking.addons : []} errors={errors} payments={payments}
+                    onServices={(v) => set("booking.services", v)} onAddons={(v) => set("booking.addons", v)} />
                 </Card>
               )}
 
