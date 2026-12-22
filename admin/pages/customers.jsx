@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { memo, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import Head from "next/head";
 import axios from "axios";
 import { useRouter } from "next/router";
@@ -6,9 +6,13 @@ import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
 import { CALL_ME, CallDialog, CallHistory, CallMeButton, CallMeLine } from "@/components/leadCalls";
-import { FiSearch, FiChevronLeft, FiChevronRight, FiX, FiUser, FiPhone, FiMail, FiCalendar, FiShoppingBag, FiSend, FiArrowLeft, FiCheckCircle, FiAlertCircle, FiLayout, FiEdit2, FiShoppingCart } from "react-icons/fi";
+import { FiSearch, FiChevronLeft, FiChevronRight, FiX, FiUser, FiPhone, FiMail, FiCalendar, FiShoppingBag, FiSend, FiArrowLeft, FiCheckCircle, FiAlertCircle, FiLayout, FiEdit2, FiShoppingCart, FiEye, FiFilter } from "react-icons/fi";
 
-const PER_PAGE = 15;
+// Leads per page. The server allows up to 500 (100 before the 2026-12-22 update).
+const PAGE_SIZES = [15, 25, 50, 100, 200, 500];
+const PER_PAGE_KEY = "ihw_leads_per_page"; // localStorage: kept between visits
+const FILTERS_KEY = "ihw_leads_filters";   // sessionStorage: kept while going to a lead's Dashboard and back
+const NO_FILTERS = { status: "", gender: "", cart: "", notes: "", opened: "", joined: "", from: "", to: "" };
 
 // "Call me" comes from the customer (a button in the app): staff can't pick it,
 // and can only change it after a call with a note (components/leadCalls.jsx).
@@ -35,6 +39,121 @@ const wantsCall = (customer) => customer.lead_status === CALL_ME;
 const hasNotes = (customer) => !!(customer.admin_notes && customer.admin_notes.trim());
 
 const isNewLead = (customer) => !customer.lead_status || customer.lead_status === "new";
+
+const FILTER_SELECTS = [
+  { key: "status", label: "Status", options: [["", "All"], ...LEAD_STATUSES.map((s) => [s.value, s.label])] },
+  { key: "gender", label: "Gender", options: [["", "All"], ["male", "Male"], ["female", "Female"], ["other", "Other"], ["none", "Not given"]] },
+  { key: "cart", label: "Cart", options: [["", "All"], ["yes", "Has items"], ["no", "Empty"]] },
+  { key: "notes", label: "Notes", options: [["", "All"], ["yes", "Has notes"], ["no", "No notes"]] },
+  { key: "opened", label: "Opened", options: [["", "All"], ["yes", "Opened"], ["no", "Not opened yet"]] },
+  { key: "joined", label: "Joined", options: [["", "Any time"], ["today", "Today"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["month", "This month"], ["custom", "Pick dates…"]] },
+];
+
+// Filters only the 2026-12-22 server understands (it reports them back in `filters`).
+const NEW_SERVER_FILTERS = ["gender", "cart", "notes", "opened", "joined"];
+
+const anyFilter = (f) => FILTER_SELECTS.some(({ key }) => f[key]);
+
+/** The "Joined" filter as exact times: the start of local days, end not included. */
+function joinedRange({ joined, from, to }) {
+  const startOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const today = startOf(new Date());
+  switch (joined) {
+    case "today": return [today, plusDays(today, 1)];
+    case "7d": return [plusDays(today, -6), plusDays(today, 1)];
+    case "30d": return [plusDays(today, -29), plusDays(today, 1)];
+    case "month": return [new Date(today.getFullYear(), today.getMonth(), 1), plusDays(today, 1)];
+    case "custom": return [from ? startOf(`${from}T00:00`) : null, to ? plusDays(startOf(`${to}T00:00`), 1) : null];
+    default: return [null, null];
+  }
+}
+
+function readStored(storage, key, fallback) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window[storage].getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// Made once: toLocale…String() builds a new formatter on every call, which is
+// slow with up to 500 leads on screen.
+const FMT = {
+  time: new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" }),
+  day: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }),
+  dayYear: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+  joined: new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+};
+
+const joinedOn = (value) => {
+  const d = value ? new Date(value) : null;
+  return d && !Number.isNaN(d.getTime()) ? FMT.joined.format(d) : "—";
+};
+
+/** "today, 3:40 pm", "yesterday, 9:05 am", "21 Dec, 3:40 pm". */
+function when(value) {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const time = FMT.time.format(d);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return `today, ${time}`;
+  if (d.toDateString() === yesterday.toDateString()) return `yesterday, ${time}`;
+  return `${(d.getFullYear() === now.getFullYear() ? FMT.day : FMT.dayYear).format(d)}, ${time}`;
+}
+
+/** The search box keeps its own text, so typing doesn't redraw the whole list. */
+function LeadSearch({ onSearch }) {
+  const [text, setText] = useState("");
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!typed.current) return;
+    const t = setTimeout(() => onSearch(text.trim()), 350);
+    return () => clearTimeout(t);
+  }, [text, onSearch]);
+  return (
+    <div className="relative flex-1">
+      <FiSearch size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+      <input
+        value={text}
+        onChange={(e) => { typed.current = true; setText(e.target.value); }}
+        placeholder="Search by name, email or phone..."
+        className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-[#04A9FF] bg-white shadow-sm"
+      />
+    </div>
+  );
+}
+
+/** For Super Admin and Manager: who first opened the lead, and who wrote its note. */
+function WhoLines({ customer, className = "" }) {
+  const noted = hasNotes(customer);
+  if (!customer.admin_viewed_at && !noted) return null;
+  const note = noted ? customer.admin_notes.trim().replace(/\s+/g, " ") : "";
+  return (
+    <div className={`mt-1 space-y-0.5 text-[11px] leading-4 ${className}`}>
+      {customer.admin_viewed_at && (
+        <p className="text-gray-500">
+          <FiEye size={10} className="inline -mt-px mr-1" />
+          {customer.admin_viewed_by
+            ? <>Opened by <span className="font-semibold text-gray-700">{customer.admin_viewed_by}</span></>
+            : "Opened"} · {when(customer.admin_viewed_at)}
+        </p>
+      )}
+      {noted && (
+        <p className="max-w-[22rem] truncate text-amber-700" title={customer.admin_notes}>
+          <FiEdit2 size={10} className="inline -mt-px mr-1" />
+          {customer.admin_notes_by
+            ? <>Note by <span className="font-semibold">{customer.admin_notes_by}</span>{customer.admin_notes_at ? ` · ${when(customer.admin_notes_at)}` : ""}</>
+            : "Note"}: “{note}”
+        </p>
+      )}
+    </div>
+  );
+}
 
 const EMAIL_TEMPLATES = [
   { label: "Custom Message", subject: "", body: "" },
@@ -204,7 +323,7 @@ function EmailComposer({ customer, onClose, onSuccess }) {
   );
 }
 
-function CustomerPanel({ customerId, onClose, api, onCall, refreshKey }) {
+function CustomerPanel({ customerId, onClose, api, onCall, refreshKey, seesWho, onNoteSaved }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showEmail, setShowEmail] = useState(false);
@@ -235,7 +354,13 @@ function CustomerPanel({ customerId, onClose, api, onCall, refreshKey }) {
     setNoteSaving(true);
     setNoteError(false);
     try {
-      await api("post", `/update_customer_notes/${customerId}`, { notes: note });
+      const res = await api("post", `/update_customer_notes/${customerId}`, { notes: note });
+      if (!res.data?.status) throw new Error("not saved");
+      const who = { admin_notes: note, admin_notes_by: res.data.admin_notes_by ?? null, admin_notes_at: res.data.admin_notes_at ?? null };
+      // An older backend sends no name back: keep the one on screen.
+      if (!("admin_notes_by" in res.data)) { delete who.admin_notes_by; delete who.admin_notes_at; }
+      setData((d) => (d ? { ...d, ...who } : d));
+      onNoteSaved?.(customerId, who);
       setNoteSaved(true);
       setTimeout(() => setNoteSaved(false), 2500);
     } catch {
@@ -492,6 +617,12 @@ function CustomerPanel({ customerId, onClose, api, onCall, refreshKey }) {
                 <FiEdit2 size={12} className="inline mr-1" />
                 Admin Notes
               </p>
+              {seesWho && data.admin_notes_by && (data.admin_notes || "").trim() && (
+                <p className="-mt-2 mb-2 text-xs text-gray-500">
+                  Written by <span className="font-semibold text-gray-700">{data.admin_notes_by}</span>
+                  {data.admin_notes_at ? ` · ${when(data.admin_notes_at)}` : ""}
+                </p>
+              )}
               <textarea
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -526,22 +657,192 @@ function CustomerPanel({ customerId, onClose, api, onCall, refreshKey }) {
   );
 }
 
+const isActive = (c) => c.is_active === 1 || c.is_active === "1" || c.is_active === true || c.status === 1 || c.status === "active";
+
+const initials = (c) => {
+  const name = `${c.first_name || c.name || ""} ${c.last_name || ""}`.trim();
+  return name.split(" ").map((n) => n[0]).join("").substring(0, 2).toUpperCase() || "?";
+};
+
+/** One lead in the desktop table. Memoised: with 500 on screen, only changed rows redraw. */
+const LeadRow = memo(function LeadRow({ customer, act, busy, toggling, callsReady, seesWho }) {
+  const active = isActive(customer);
+  const noted = hasNotes(customer);
+  const newLead = isNewLead(customer) && !customer.admin_viewed_at;
+  return (
+    <tr className={`transition-colors ${wantsCall(customer) ? "bg-rose-50 hover:bg-rose-50/80" : noted ? "bg-amber-50/60 hover:bg-amber-50/90" : newLead ? "bg-blue-50/40 hover:bg-blue-50/70" : "hover:bg-gray-50/70"}`}>
+      <td className="px-5 py-3.5">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center flex-shrink-0">
+            <span className="text-white text-xs font-bold">{initials(customer)}</span>
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5">
+              {newLead && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0" title="New lead — not yet actioned" />}
+              <p className={newLead ? "font-bold text-gray-900" : "font-medium text-gray-800"}>
+                {customer.first_name ? `${customer.first_name} ${customer.last_name || ""}` : customer.name || "—"}
+              </p>
+              {noted && <FiEdit2 size={11} className="text-amber-500 flex-shrink-0" title="Has admin notes" />}
+            </div>
+            <p className="text-xs text-gray-400">{customer.email || "—"}</p>
+            {seesWho && <WhoLines customer={customer} />}
+            {wantsCall(customer) && <CallMeLine request={customer.call_request} className="max-w-xs" />}
+          </div>
+        </div>
+      </td>
+      <td className="px-5 py-3.5 text-gray-500">{customer.mobile_number || customer.phone || "—"}</td>
+      <td className="px-5 py-3.5 text-gray-500 capitalize">{customer.gender || "—"}</td>
+      <td className="px-5 py-3.5 text-gray-400 text-xs">{joinedOn(customer.created_at)}</td>
+      <td className="px-5 py-3.5">
+        <select
+          value={customer.lead_status || "new"}
+          onChange={(e) => act.status(customer, e.target.value)}
+          disabled={busy}
+          className={`text-xs font-semibold pl-2.5 pr-6 py-1.5 rounded-lg border-0 outline-none cursor-pointer disabled:opacity-60 ${getLeadStatus(customer).badge}`}
+        >
+          {statusChoices(customer).map((s) => (
+            <option key={s.value} value={s.value}>{s.label}</option>
+          ))}
+        </select>
+      </td>
+      <td className="px-5 py-3.5">
+        {customer.cart_count > 0 ? (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-50 text-orange-600">
+            <FiShoppingCart size={11} />
+            {customer.cart_count}
+          </span>
+        ) : (
+          <span className="text-xs text-gray-300">—</span>
+        )}
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          {wantsCall(customer) && callsReady && (
+            <CallMeButton request={customer.call_request} onClick={() => act.call(customer)} />
+          )}
+          <button onClick={() => act.view(customer)}
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF] hover:bg-[#04A9FF]/20 transition-colors">
+            View
+          </button>
+          <button
+            onClick={() => act.dashboard(customer)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-violet-50 text-violet-600 hover:bg-violet-100 transition-colors"
+          >
+            <FiLayout size={12} /> Dashboard
+          </button>
+          <button
+            onClick={() => act.toggle(customer)}
+            disabled={toggling}
+            className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors disabled:opacity-60 ${
+              active ? "bg-red-50 text-red-600 hover:bg-red-100" : "bg-green-50 text-green-600 hover:bg-green-100"
+            }`}
+          >
+            {toggling ? "..." : active ? "Deactivate" : "Activate"}
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
+
+/** One lead as a phone card. */
+const LeadCard = memo(function LeadCard({ customer, act, busy, toggling, callsReady, seesWho }) {
+  const active = isActive(customer);
+  const noted = hasNotes(customer);
+  const newLead = isNewLead(customer) && !customer.admin_viewed_at;
+  return (
+    <div className={`px-4 py-3.5 ${wantsCall(customer) ? "bg-rose-50" : noted ? "bg-amber-50/60" : newLead ? "bg-blue-50/40" : ""}`}>
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center flex-shrink-0">
+          <span className="text-white text-xs font-bold">{initials(customer)}</span>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            {newLead && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0" title="New lead — not yet actioned" />}
+            <p className={`text-sm truncate ${newLead ? "font-bold text-gray-900" : "font-medium text-gray-800"}`}>
+              {customer.first_name ? `${customer.first_name} ${customer.last_name || ""}` : customer.name || "—"}
+            </p>
+            {noted && <FiEdit2 size={11} className="text-amber-500 flex-shrink-0" title="Has admin notes" />}
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold flex-shrink-0 ${active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-500"}`}>
+              <span className={`w-1 h-1 rounded-full ${active ? "bg-green-400" : "bg-gray-400"}`} />
+              {active ? "Active" : "Off"}
+            </span>
+          </div>
+          <p className="text-xs text-gray-400 truncate">{customer.email || "—"}</p>
+          {seesWho && <WhoLines customer={customer} className="mb-1" />}
+          <select
+            value={customer.lead_status || "new"}
+            onChange={(e) => act.status(customer, e.target.value)}
+            disabled={busy}
+            onClick={(e) => e.stopPropagation()}
+            className={`mt-1 text-xs font-semibold pl-2 pr-5 py-0.5 rounded-md border-0 outline-none disabled:opacity-60 ${getLeadStatus(customer).badge}`}
+          >
+            {statusChoices(customer).map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </select>
+          {wantsCall(customer) && <CallMeLine request={customer.call_request} className="mt-1" />}
+          <p className="text-xs text-gray-500 mt-0.5">{customer.mobile_number || customer.phone || "—"}</p>
+          {customer.cart_count > 0 && (
+            <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-orange-50 text-orange-600">
+              <FiShoppingCart size={10} /> {customer.cart_count} in cart
+            </span>
+          )}
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            {wantsCall(customer) && callsReady && (
+              <CallMeButton request={customer.call_request} onClick={() => act.call(customer)} />
+            )}
+            <button onClick={() => act.view(customer)}
+              className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF]">
+              View
+            </button>
+            <button
+              onClick={() => act.dashboard(customer)}
+              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-violet-50 text-violet-600"
+            >
+              <FiLayout size={11} /> Dashboard
+            </button>
+            <button
+              onClick={() => act.toggle(customer)}
+              disabled={toggling}
+              className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg disabled:opacity-60 ${
+                active ? "bg-red-50 text-red-600" : "bg-green-50 text-green-600"
+              }`}
+            >
+              {toggling ? "..." : active ? "Deactivate" : "Activate"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export default function Customers() {
   const { ready } = useAuthGuard();
-  const { api, setNewLeadsCount, setNewLeadsCountFromCustomers, callMeCount, setCallMeCount } = useAdmin();
+  const { api, setNewLeadsCount, setNewLeadsCountFromCustomers, callMeCount, setCallMeCount, roleKey, adminUser } = useAdmin();
+  // Who opened a lead / wrote its note: Super Admin and Manager (the server sends it to them only).
+  const seesWho = roleKey === "super_admin" || roleKey === "manager";
   const router = useRouter();
   const [customers, setCustomers] = useState([]); // only the page on screen
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState(""); // the search, once typing pauses
+  const [query, setQuery] = useState(""); // the search, once typing pauses (LeadSearch)
   const [page, setPage] = useState(1);
   const [toggling, setToggling] = useState(null);
   const [updatingLead, setUpdatingLead] = useState(null);
   const [leadError, setLeadError] = useState("");
   const [viewId, setViewId] = useState(null);
-  const [onlyCallMe, setOnlyCallMe] = useState(false);
+  const [filters, setFilters] = useState(() => ({ ...NO_FILTERS, ...readStored("sessionStorage", FILTERS_KEY, {}) }));
+  const [perPage, setPerPage] = useState(() => {
+    const n = Number(readStored("localStorage", PER_PAGE_KEY, PAGE_SIZES[0]));
+    return PAGE_SIZES.includes(n) ? n : PAGE_SIZES[0];
+  });
+  const [pageSize, setPageSize] = useState(perPage); // what the server actually used
+  const [serverFilters, setServerFilters] = useState("all"); // all | status | none: what an older backend can filter
+  const onlyCallMe = filters.status === CALL_ME;
+  const listTop = useRef(null);
   const [callsReady, setCallsReady] = useState(false); // the server has the call list
   const [calling, setCalling] = useState(null); // { customer, status } in the call dialog
   const [callsKey, setCallsKey] = useState(0); // reloads the drawer's call list
@@ -550,19 +851,35 @@ export default function Customers() {
   // Only used with an older backend that ignores ?page and sends every lead.
   const legacyRef = useRef(null);
 
-  // Search on the server once typing pauses, starting again from page 1.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setQuery(search.trim());
-      setPage(1);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [search]);
+  // Search on the server once typing pauses (LeadSearch), starting again from page 1.
+  const onSearch = useCallback((q) => { setQuery(q); setPage(1); }, []);
 
   // /customers?status=call_me (from the dashboard and the bell).
   useEffect(() => {
-    if (router.isReady && router.query.status === CALL_ME) { setOnlyCallMe(true); setPage(1); }
+    if (router.isReady && router.query.status === CALL_ME) { setFilters({ ...NO_FILTERS, status: CALL_ME }); setPage(1); }
   }, [router.isReady, router.query.status]);
+
+  useEffect(() => {
+    try { sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)); } catch {}
+  }, [filters]);
+
+  const setFilter = (key, value) => {
+    setFilters((f) => ({ ...f, [key]: value, ...(key === "joined" && value !== "custom" ? { from: "", to: "" } : {}) }));
+    setPage(1);
+  };
+  const clearFilters = () => { setFilters(NO_FILTERS); setPage(1); };
+
+  // Keep the first lead on screen in view when the page size changes.
+  const changePerPage = (n) => {
+    setPage((p) => Math.floor(((p - 1) * pageSize) / n) + 1);
+    setPerPage(n);
+    try { localStorage.setItem(PER_PAGE_KEY, JSON.stringify(n)); } catch {}
+  };
+
+  const goToPage = (p) => {
+    setPage(p);
+    listTop.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
 
   // Load the page being opened, and nothing else.
   const loadPage = useCallback(async () => {
@@ -572,15 +889,21 @@ export default function Customers() {
     setLoadError("");
     try {
       if (!legacyRef.current) {
-        const params = new URLSearchParams({ page: String(page), per_page: String(PER_PAGE) });
+        const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
         if (query) params.set("q", query);
-        if (onlyCallMe) params.set("lead_status", CALL_ME);
+        if (filters.status) params.set("lead_status", filters.status);
+        for (const key of ["gender", "cart", "notes", "opened"]) if (filters[key]) params.set(key, filters[key]);
+        const [from, to] = joinedRange(filters);
+        if (from) params.set("from", from.toISOString());
+        if (to) params.set("to", to.toISOString());
         const res = await api("get", `/get_all_customers?${params}`);
         if (!current()) return;
         const data = res.data || {};
         if (data.pagination) {
           setCustomers(Array.isArray(data.customers) ? data.customers : []);
           setTotal(Number(data.pagination.total) || 0);
+          setPageSize(Number(data.pagination.per_page) || perPage);
+          setServerFilters(data.filters ? "all" : "status");
           const served = Number(data.pagination.current_page);
           if (served && served !== page) setPage(served);
           if (typeof data.new_leads === "number") setNewLeadsCount(data.new_leads);
@@ -593,6 +916,8 @@ export default function Customers() {
         legacyRef.current = Array.isArray(data.customers) ? data.customers : [];
         setNewLeadsCountFromCustomers(legacyRef.current);
       }
+      setServerFilters("none");
+      setPageSize(perPage);
 
       // Older backend: page through the full list here, and fetch carts for
       // this page only.
@@ -604,7 +929,7 @@ export default function Customers() {
         (c.email || "").toLowerCase().includes(q) ||
         (c.mobile_number || c.phone || "").includes(q)
       );
-      const slice = matches.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+      const slice = matches.slice((page - 1) * perPage, page * perPage);
       const carts = await Promise.allSettled(slice.map((c) => api("get", `/get_customer_cart_admin/${c.id}`)));
       if (!current()) return;
       setCustomers(slice.map((c, i) => ({
@@ -619,7 +944,7 @@ export default function Customers() {
       setLoadError("Couldn't load leads. Check your connection and try again.");
     }
     if (current()) setLoading(false);
-  }, [api, page, query, onlyCallMe, setNewLeadsCount, setNewLeadsCountFromCustomers, setCallMeCount]);
+  }, [api, page, perPage, query, filters, setNewLeadsCount, setNewLeadsCountFromCustomers, setCallMeCount]);
 
   useEffect(() => {
     if (!ready) return;
@@ -631,7 +956,13 @@ export default function Customers() {
     if (ready && callsReady && !calling && callMeCount > shownCallMe.current) loadPage();
   }, [ready, callsReady, calling, callMeCount, loadPage]);
 
-  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const filtered = anyFilter(filters);
+  // An older backend ignores some filters and sends at most 100 a page: say so.
+  const ignoredFilters = serverFilters === "all" ? [] : FILTER_SELECTS
+    .filter(({ key }) => filters[key] && (serverFilters === "none" || NEW_SERVER_FILTERS.includes(key)))
+    .map(({ label }) => label);
+  const cappedPageSize = serverFilters !== "all" && perPage > pageSize;
 
   // Change one lead on screen (and in the older-backend list, if any).
   const patchCustomer = (id, changes) => {
@@ -650,11 +981,15 @@ export default function Customers() {
 
   const handleMarkViewed = async (customer) => {
     if (customer.admin_viewed_at) return;
-    const changes = { admin_viewed_at: new Date().toISOString() };
+    const changes = { admin_viewed_at: new Date().toISOString(), admin_viewed_by: adminUser?.name || null };
     patchCustomer(customer.id, changes);
     adjustBadge(customer, { ...customer, ...changes });
     try {
-      await api("post", `/mark_customer_viewed/${customer.id}`);
+      const res = await api("post", `/mark_customer_viewed/${customer.id}`);
+      // Someone else may have opened it first: show their name and time.
+      if (res.data?.admin_viewed_at && "admin_viewed_by" in res.data) {
+        patchCustomer(customer.id, { admin_viewed_at: res.data.admin_viewed_at, admin_viewed_by: res.data.admin_viewed_by });
+      }
     } catch {}
   };
 
@@ -667,8 +1002,6 @@ export default function Customers() {
     } catch {}
     setToggling(null);
   };
-
-  const isActive = (c) => c.is_active === 1 || c.is_active === "1" || c.is_active === true || c.status === 1 || c.status === "active";
 
   // A call was saved, maybe with a new status.
   const callSaved = ({ lead_status, call_me }) => {
@@ -709,10 +1042,22 @@ export default function Customers() {
     setUpdatingLead(null);
   };
 
-  const initials = (c) => {
-    const name = `${c.first_name || c.name || ""} ${c.last_name || ""}`.trim();
-    return name.split(" ").map((n) => n[0]).join("").substring(0, 2).toUpperCase() || "?";
+  // Rows call these through one object that never changes, so memo() can skip them.
+  const actRef = useRef(null);
+  actRef.current = {
+    status: updateLeadStatus,
+    view: (c) => { setViewId(c.id); handleMarkViewed(c); },
+    dashboard: (c) => { handleMarkViewed(c); router.push(`/customer-view/${c.id}`); },
+    toggle: toggleStatus,
+    call: (c) => setCalling({ customer: c }),
   };
+  const act = useMemo(() => ({
+    status: (c, v) => actRef.current.status(c, v),
+    view: (c) => actRef.current.view(c),
+    dashboard: (c) => actRef.current.dashboard(c),
+    toggle: (c) => actRef.current.toggle(c),
+    call: (c) => actRef.current.call(c),
+  }), []);
 
   if (!ready) return null;
 
@@ -720,22 +1065,14 @@ export default function Customers() {
     <AdminLayout title="Customers">
       <Head><title>Customers — IHW Admin</title></Head>
 
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
-        <div className="relative flex-1">
-          <FiSearch size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, email or phone..."
-            className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-[#04A9FF] bg-white shadow-sm"
-          />
-        </div>
+      <div ref={listTop} className="scroll-mt-24 flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
+        <LeadSearch onSearch={onSearch} />
         {(callsReady && (callMeCount > 0 || onlyCallMe)) && (
           <div className="inline-flex flex-shrink-0 rounded-xl bg-gray-100 p-1">
-            {[[false, "All leads"], [true, `Call me (${callMeCount})`]].map(([value, label]) => (
-              <button key={label} onClick={() => { setOnlyCallMe(value); setPage(1); }}
+            {[["", "All leads"], [CALL_ME, `Call me (${callMeCount})`]].map(([value, label]) => (
+              <button key={value || "all"} onClick={() => setFilter("status", value)}
                 className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-all ${
-                  onlyCallMe === value ? (value ? "bg-rose-600 text-white shadow-sm" : "bg-white text-gray-900 shadow-sm") : value ? "text-rose-700" : "text-gray-500 hover:text-gray-800"
+                  filters.status === value ? (value ? "bg-rose-600 text-white shadow-sm" : "bg-white text-gray-900 shadow-sm") : value ? "text-rose-700" : "text-gray-500 hover:text-gray-800"
                 }`}>
                 {label}
               </button>
@@ -743,9 +1080,50 @@ export default function Customers() {
           </div>
         )}
         <div className="text-sm text-gray-400 font-medium whitespace-nowrap">
-          {loading && !customers.length ? "Loading…" : loadError ? "" : `${total.toLocaleString("en-IN")} customer${total !== 1 ? "s" : ""}`}
+          {loading && !customers.length ? "Loading…" : loadError ? "" : `${total.toLocaleString("en-IN")} ${filtered ? "matching" : `customer${total !== 1 ? "s" : ""}`}`}
         </div>
       </div>
+
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold text-gray-400"><FiFilter size={13} /> Filter</span>
+        {FILTER_SELECTS.map(({ key, label, options }) => {
+          const on = !!filters[key];
+          return (
+            <label key={key} className={`inline-flex items-center gap-1 rounded-xl border py-0.5 pl-3 pr-1 text-xs shadow-sm transition-colors ${on ? "border-[#04A9FF] bg-[#04A9FF]/10" : "border-gray-200 bg-white"}`}>
+              <span className={on ? "font-semibold text-[#04A9FF]" : "text-gray-500"}>{label}</span>
+              <select value={filters[key]} onChange={(e) => setFilter(key, e.target.value)} aria-label={`Filter by ${label.toLowerCase()}`}
+                className={`cursor-pointer rounded-lg bg-transparent py-1 pr-1 text-xs font-semibold outline-none ${on ? "text-[#04A9FF]" : "text-gray-800"}`}>
+                {options.map(([value, text]) => <option key={value || "all"} value={value}>{text}</option>)}
+              </select>
+            </label>
+          );
+        })}
+        {filters.joined === "custom" && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+            <input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => setFilter("from", e.target.value)} aria-label="Joined from"
+              className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-800 outline-none focus:border-[#04A9FF]" />
+            to
+            <input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => setFilter("to", e.target.value)} aria-label="Joined until"
+              className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-800 outline-none focus:border-[#04A9FF]" />
+          </span>
+        )}
+        {filtered && (
+          <button onClick={clearFilters} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800">
+            <FiX size={12} /> Clear filters
+          </button>
+        )}
+      </div>
+
+      {(ignoredFilters.length > 0 || cappedPageSize) && (
+        <p role="status" className="mb-4 flex items-start gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <FiAlertCircle size={15} className="mt-0.5 flex-shrink-0" />
+          <span>
+            The server hasn't been updated yet, so
+            {ignoredFilters.length > 0 && <> these filters don't work: <b>{ignoredFilters.join(", ")}</b>{cappedPageSize ? ", and" : "."}</>}
+            {cappedPageSize && <> a page shows at most {pageSize} leads.</>}
+          </span>
+        </p>
+      )}
 
       {leadError && (
         <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -764,7 +1142,18 @@ export default function Customers() {
             </button>
           </div>
         ) : customers.length === 0 ? (
-          <div className="py-20 text-center text-gray-400 text-sm">{query ? `No customers match "${query}"` : onlyCallMe ? "No one is waiting for a call" : "No customers found"}</div>
+          <div className="py-20 text-center text-gray-400 text-sm">
+            <p>
+              {query ? `No customers match "${query}"${filtered ? " with these filters" : ""}`
+                : onlyCallMe && FILTER_SELECTS.every(({ key }) => key === "status" || !filters[key]) ? "No one is waiting for a call"
+                : filtered ? "No leads match these filters" : "No customers found"}
+            </p>
+            {filtered && (
+              <button onClick={clearFilters} className="mt-3 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF] hover:bg-[#04A9FF]/20">
+                Clear filters
+              </button>
+            )}
+          </div>
         ) : (
           <div className={`transition-opacity ${loading ? "opacity-50 pointer-events-none" : ""}`} aria-busy={loading}>
             {/* Desktop table */}
@@ -782,187 +1171,59 @@ export default function Customers() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {customers.map((customer) => {
-                    const active = isActive(customer);
-                    const noted = hasNotes(customer);
-                    const newLead = isNewLead(customer) && !customer.admin_viewed_at;
-                    return (
-                      <tr key={customer.id} className={`transition-colors ${wantsCall(customer) ? "bg-rose-50 hover:bg-rose-50/80" : noted ? "bg-amber-50/60 hover:bg-amber-50/90" : newLead ? "bg-blue-50/40 hover:bg-blue-50/70" : "hover:bg-gray-50/70"}`}>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center flex-shrink-0">
-                              <span className="text-white text-xs font-bold">{initials(customer)}</span>
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                {newLead && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0" title="New lead — not yet actioned" />}
-                                <p className={newLead ? "font-bold text-gray-900" : "font-medium text-gray-800"}>
-                                  {customer.first_name ? `${customer.first_name} ${customer.last_name || ""}` : customer.name || "—"}
-                                </p>
-                                {noted && <FiEdit2 size={11} className="text-amber-500 flex-shrink-0" title="Has admin notes" />}
-                              </div>
-                              <p className="text-xs text-gray-400">{customer.email || "—"}</p>
-                              {wantsCall(customer) && <CallMeLine request={customer.call_request} className="max-w-xs" />}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3.5 text-gray-500">{customer.mobile_number || customer.phone || "—"}</td>
-                        <td className="px-5 py-3.5 text-gray-500 capitalize">{customer.gender || "—"}</td>
-                        <td className="px-5 py-3.5 text-gray-400 text-xs">
-                          {customer.created_at
-                            ? new Date(customer.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
-                            : "—"}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <select
-                            value={customer.lead_status || "new"}
-                            onChange={(e) => updateLeadStatus(customer, e.target.value)}
-                            disabled={updatingLead === customer.id}
-                            className={`text-xs font-semibold pl-2.5 pr-6 py-1.5 rounded-lg border-0 outline-none cursor-pointer disabled:opacity-60 ${getLeadStatus(customer).badge}`}
-                          >
-                            {statusChoices(customer).map((s) => (
-                              <option key={s.value} value={s.value}>{s.label}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          {customer.cart_count > 0 ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-50 text-orange-600">
-                              <FiShoppingCart size={11} />
-                              {customer.cart_count}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-gray-300">—</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-2">
-                            {wantsCall(customer) && callsReady && (
-                              <CallMeButton request={customer.call_request} onClick={() => setCalling({ customer })} />
-                            )}
-                            <button onClick={() => { setViewId(customer.id); handleMarkViewed(customer); }}
-                              className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF] hover:bg-[#04A9FF]/20 transition-colors">
-                              View
-                            </button>
-                            <button
-                              onClick={() => { handleMarkViewed(customer); router.push(`/customer-view/${customer.id}`); }}
-                              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-violet-50 text-violet-600 hover:bg-violet-100 transition-colors"
-                            >
-                              <FiLayout size={12} /> Dashboard
-                            </button>
-                            <button
-                              onClick={() => toggleStatus(customer)}
-                              disabled={toggling === customer.id}
-                              className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors disabled:opacity-60 ${
-                                active ? "bg-red-50 text-red-600 hover:bg-red-100" : "bg-green-50 text-green-600 hover:bg-green-100"
-                              }`}
-                            >
-                              {toggling === customer.id ? "..." : active ? "Deactivate" : "Activate"}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {customers.map((customer) => (
+                    <LeadRow key={customer.id} customer={customer} act={act} busy={updatingLead === customer.id}
+                      toggling={toggling === customer.id} callsReady={callsReady} seesWho={seesWho} />
+                  ))}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile card view */}
             <div className="lg:hidden divide-y divide-gray-50">
-              {customers.map((customer) => {
-                const active = isActive(customer);
-                const noted = hasNotes(customer);
-                const newLead = isNewLead(customer) && !customer.admin_viewed_at;
-                return (
-                  <div key={customer.id} className={`px-4 py-3.5 ${wantsCall(customer) ? "bg-rose-50" : noted ? "bg-amber-50/60" : newLead ? "bg-blue-50/40" : ""}`}>
-                    <div className="flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#04A9FF] to-[#0070cc] flex items-center justify-center flex-shrink-0">
-                        <span className="text-white text-xs font-bold">{initials(customer)}</span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {newLead && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0" title="New lead — not yet actioned" />}
-                          <p className={`text-sm truncate ${newLead ? "font-bold text-gray-900" : "font-medium text-gray-800"}`}>
-                            {customer.first_name ? `${customer.first_name} ${customer.last_name || ""}` : customer.name || "—"}
-                          </p>
-                          {noted && <FiEdit2 size={11} className="text-amber-500 flex-shrink-0" title="Has admin notes" />}
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold flex-shrink-0 ${active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-500"}`}>
-                            <span className={`w-1 h-1 rounded-full ${active ? "bg-green-400" : "bg-gray-400"}`} />
-                            {active ? "Active" : "Off"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-400 truncate">{customer.email || "—"}</p>
-                        <select
-                          value={customer.lead_status || "new"}
-                          onChange={(e) => updateLeadStatus(customer, e.target.value)}
-                          disabled={updatingLead === customer.id}
-                          onClick={(e) => e.stopPropagation()}
-                          className={`mt-1 text-xs font-semibold pl-2 pr-5 py-0.5 rounded-md border-0 outline-none disabled:opacity-60 ${getLeadStatus(customer).badge}`}
-                        >
-                          {statusChoices(customer).map((s) => (
-                            <option key={s.value} value={s.value}>{s.label}</option>
-                          ))}
-                        </select>
-                        {wantsCall(customer) && <CallMeLine request={customer.call_request} className="mt-1" />}
-                        <p className="text-xs text-gray-500 mt-0.5">{customer.mobile_number || customer.phone || "—"}</p>
-                        {customer.cart_count > 0 && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-orange-50 text-orange-600">
-                            <FiShoppingCart size={10} /> {customer.cart_count} in cart
-                          </span>
-                        )}
-                        <div className="flex flex-wrap items-center gap-2 mt-2">
-                          {wantsCall(customer) && callsReady && (
-                            <CallMeButton request={customer.call_request} onClick={() => setCalling({ customer })} />
-                          )}
-                          <button onClick={() => { setViewId(customer.id); handleMarkViewed(customer); }}
-                            className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#04A9FF]/10 text-[#04A9FF]">
-                            View
-                          </button>
-                          <button
-                            onClick={() => { handleMarkViewed(customer); router.push(`/customer-view/${customer.id}`); }}
-                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-violet-50 text-violet-600"
-                          >
-                            <FiLayout size={11} /> Dashboard
-                          </button>
-                          <button
-                            onClick={() => toggleStatus(customer)}
-                            disabled={toggling === customer.id}
-                            className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg disabled:opacity-60 ${
-                              active ? "bg-red-50 text-red-600" : "bg-green-50 text-green-600"
-                            }`}
-                          >
-                            {toggling === customer.id ? "..." : active ? "Deactivate" : "Activate"}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {customers.map((customer) => (
+                <LeadCard key={customer.id} customer={customer} act={act} busy={updatingLead === customer.id}
+                  toggling={toggling === customer.id} callsReady={callsReady} seesWho={seesWho} />
+              ))}
             </div>
           </div>
         )}
       </div>
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between mt-4">
-          <p className="text-xs text-gray-400">Page {page} of {totalPages} — {total.toLocaleString("en-IN")} customers</p>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-              className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors">
-              <FiChevronLeft size={15} />
-            </button>
-            <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-              className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors">
-              <FiChevronRight size={15} />
-            </button>
+      {total > 0 && !loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-400">
+            <span>
+              {(Math.min(page, totalPages) - 1) * pageSize + 1}–{Math.min(total, Math.min(page, totalPages) * pageSize)} of {total.toLocaleString("en-IN")}
+              {totalPages > 1 && <> · page {page} of {totalPages}</>}
+            </span>
+            <label className="inline-flex items-center gap-1.5">
+              Show
+              <select value={perPage} onChange={(e) => changePerPage(Number(e.target.value))} aria-label="Leads per page"
+                className="cursor-pointer rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 outline-none focus:border-[#04A9FF]">
+                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+              per page
+            </label>
           </div>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <button onClick={() => goToPage(Math.max(1, page - 1))} disabled={page === 1} aria-label="Previous page"
+                className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors">
+                <FiChevronLeft size={15} />
+              </button>
+              <button onClick={() => goToPage(Math.min(totalPages, page + 1))} disabled={page === totalPages} aria-label="Next page"
+                className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors">
+                <FiChevronRight size={15} />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {viewId && (
         <CustomerPanel customerId={viewId} onClose={() => setViewId(null)} api={api} refreshKey={callsKey}
+          seesWho={seesWho} onNoteSaved={(id, changes) => patchCustomer(id, changes)}
           onCall={(customer, request) => setCalling({ customer: { ...customer, call_request: request } })} />
       )}
 
