@@ -14,6 +14,7 @@ import { toast } from 'react-toastify';
 import compressImage from '../utils/compressImage';
 import { themeBgColor } from '../styles/typography';
 import { useMinOrder, formatRupees } from '@/hooks/useMinOrder';
+import { razorpayKeyId } from '@/utils/razorpayKey';
 import EnquiryModal from '@/components/EnquiryModal';
 import { useGlobal } from '../global/GlobalContext';
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -472,7 +473,7 @@ const Checkout = () => {
       }
 
       if (!isCOD) {
-        initiateRazorpayPayment(orderResponse.data.order_id, newSubtotal, userToken);
+        await initiateRazorpayPayment(orderResponse.data.order_id, newSubtotal, userToken);
       } else {
         console.log('test');
         const paymentResponse = await axios.post(
@@ -570,10 +571,10 @@ const Checkout = () => {
     }
   };
 
-  const initiateRazorpayPayment = (orderId, amount, userToken) => {
+  const initiateRazorpayPayment = async (orderId, amount, userToken) => {
     const options = {
-      // key: "rzp_test_RxOgC9sPpereLC",
-      key: "rzp_live_KeivW5UKhTBEPL",
+      // CRM → Administration → Payment keys (the built-in key if unset).
+      key: await razorpayKeyId(),
       amount: amount * 100,
       currency: "INR",
       name: "Indian Hair World",

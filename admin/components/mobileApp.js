@@ -150,6 +150,15 @@ export const REFUND_RULES = [
   "On the day of the visit: no refund",
 ];
 
+/**
+ * What the customer pays for a CRM price with `percent` GST: whole rupees, half
+ * a rupee rounds up. Same as backend MobileAppConfig::withGst and the app.
+ */
+export const withGst = (price, percent) => {
+  const p = Math.trunc(Number(price) || 0);
+  return p + Math.floor((p * (Math.trunc(Number(percent) || 0)) + 50) / 100);
+};
+
 /** 1500 → "₹1,500", 499.5 → "₹499.50". */
 export const rupees = (n) => {
   const v = Number(n) || 0;

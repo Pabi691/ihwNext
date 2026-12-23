@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Head from "next/head";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
+import { SECTIONS } from "@/components/permissions";
+import { LuCalendarX } from "react-icons/lu";
 import {
   appColors, contrast, isHex, todayInIndia, formatDay, hourLabel, slotTimes, timeLabel, arrivalFor,
-  DEFAULT_ACCENT, DEFAULT_PRIMARY, SERVICE_GROUPS,
+  DEFAULT_ACCENT, DEFAULT_PRIMARY, SERVICE_GROUPS, withGst, rupees,
 } from "@/components/mobileApp";
 import {
   FiSmartphone, FiDroplet, FiBell, FiHome, FiCalendar, FiPhone, FiArrowUp, FiArrowDown,
@@ -45,6 +48,48 @@ const LINKS = [
   { value: "/blog", label: "Hair care tips" },
   { value: "/about", label: "About us" },
 ];
+
+// ---- the parts --------------------------------------------------------------
+// Each part is its own item in the "Mobile app" menu section (labels and order
+// come from components/permissions.js). All parts are this one page, so moving
+// between them keeps unsaved changes, and "Save changes" saves every part.
+// `slice`: the settings the part edits, to tell which parts have changes.
+// `errors`: the server's error keys that belong to the part.
+
+const bookingRules = ({ closed_dates, services, addons, gst_percent, ...rest }) => rest;
+const PARTS = [
+  { id: "colours", preview: true, slice: (c) => c.theme, errors: ["theme."] },
+  { id: "announcement", preview: true, slice: (c) => c.announcement, errors: ["announcement."] },
+  { id: "home", preview: true, slice: (c) => [c.hero, c.home_sections], errors: ["hero.", "home_sections"] },
+  { id: "booking", slice: (c) => bookingRules(c.booking), errors: ["booking."] },
+  { id: "closed-days", slice: (c) => c.booking.closed_dates, errors: ["booking.closed_dates"] },
+  { id: "services", slice: (c) => [c.booking.services, c.booking.addons, c.booking.gst_percent], errors: ["booking.services", "booking.addons", "booking.gst_percent"] },
+  { id: "contact", slice: (c) => c.contact, errors: ["contact."] },
+];
+const MENU = SECTIONS.find((s) => s.id === "mobile-app").items;
+const hrefOf = (part) => `/mobile-app/${part.id}`;
+const titleOf = (part) => MENU.find((i) => i.href === hrefOf(part))?.label || part.id;
+
+/** The part a server error key belongs to: the longest matching prefix wins. */
+function partOfError(key) {
+  let best = null, length = -1;
+  for (const p of PARTS) {
+    for (const prefix of p.errors) {
+      if (key.startsWith(prefix) && prefix.length > length) { best = p; length = prefix.length; }
+    }
+  }
+  return best;
+}
+
+/** "Booking", "Booking and Colours", "Booking, Colours and Contact", as links. */
+function PartLinks({ parts }) {
+  return parts.map((p, i) => (
+    <span key={p.id}>
+      {i > 0 && (i === parts.length - 1 ? " and " : ", ")}
+      <Link href={hrefOf(p)} className="underline underline-offset-2 hover:no-underline">{titleOf(p)}</Link>
+    </span>
+  ));
+}
 
 // ---- small UI pieces --------------------------------------------------------
 
@@ -196,8 +241,10 @@ function PriceRow({ item, path, errors, what, onChange, onRemove }) {
  * What customers pay for when they book: servicing for men and for women
  * (always included), and the add-ons they can choose with it.
  */
-function PaidServices({ services, addons, errors, payments, onServices, onAddons }) {
+function PaidServices({ services, addons, gst, errors, payments, onServices, onAddons, onGst }) {
   const live = (s) => s.enabled && s.price > 0;
+  const percent = Number(gst) || 0;
+  const example = (services.find(live) || { price: 1000 }).price;
   const groupsLive = SERVICE_GROUPS.filter((g) => services.some((s) => s.group === g.id && live(s))).length;
   return (
     <>
@@ -234,6 +281,18 @@ function PaidServices({ services, addons, errors, payments, onServices, onAddons
         </div>
       ))}
       {(errors["booking.services"] || errors["booking.addons"]) && <p className="text-xs text-rose-600">{errors["booking.services"] || errors["booking.addons"]}</p>}
+
+      <Field label="GST added on top of these prices" error={errors["booking.gst_percent"]}
+        hint={percent > 0
+          ? `Customers see “${rupees(example)} + GST” and pay ${rupees(withGst(example, percent))} online. The prices above stay without GST.`
+          : `0 means no GST. With 18, a ${rupees(example)} price shows as “${rupees(example)} + GST” and customers pay ${rupees(withGst(example, 18))}.`}>
+        <div className="relative w-28">
+          <input type="number" min={0} max={40} step={1} inputMode="numeric" value={gst ?? ""} placeholder="0" aria-label="GST percent"
+            onChange={(e) => onGst(e.target.value === "" ? "" : Number(e.target.value))}
+            className={`pr-8 ${inputCls(errors["booking.gst_percent"])}`} />
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">%</span>
+        </div>
+      </Field>
 
       <p className="text-xs text-gray-500">
         {groupsLive
@@ -382,6 +441,8 @@ function PhonePreview({ config, festival, labels, dark }) {
 export default function MobileApp() {
   const { ready } = useAuthGuard();
   const { api } = useAdmin();
+  const router = useRouter();
+  const part = PARTS.find((p) => p.id === router.query.part?.[0]);
   const [config, setConfig] = useState(null);
   const [saved, setSaved] = useState("");
   const [defaults, setDefaults] = useState(null);
@@ -420,6 +481,11 @@ export default function MobileApp() {
   }, [api]);
 
   useEffect(() => { if (ready) load(); }, [ready, load]);
+
+  // /mobile-app (old bookmarks, Settings) and unknown parts open the first part.
+  useEffect(() => {
+    if (router.isReady && !part) router.replace(hrefOf(PARTS[0]));
+  }, [router, part]);
 
   useEffect(() => {
     const warn = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
@@ -479,12 +545,21 @@ export default function MobileApp() {
   };
 
   const colors = useMemo(() => (config ? appColors(config, festival) : null), [config, festival]);
+  const savedConfig = useMemo(() => (saved ? JSON.parse(saved) : null), [saved]);
+  // Parts with unsaved changes, and parts the server found mistakes in.
+  const changedParts = useMemo(() => (config && savedConfig
+    ? PARTS.filter((p) => JSON.stringify(p.slice(config)) !== JSON.stringify(p.slice(savedConfig)))
+    : []), [config, savedConfig]);
+  const errorParts = useMemo(() => [...new Set(Object.keys(errors).map(partOfError).filter(Boolean))], [errors]);
+  const otherChanged = changedParts.filter((p) => p !== part);
+  const otherErrors = errorParts.filter((p) => p !== part);
 
   if (!ready) return null;
+  const title = part ? titleOf(part) : "Mobile app";
 
   return (
-    <AdminLayout title="Mobile App">
-      <Head><title>Mobile App - IHW Admin</title></Head>
+    <AdminLayout title={title}>
+      <Head><title>{`${title} · Mobile app - IHW Admin`}</title></Head>
 
       {loadError ? (
         <div className="max-w-lg mx-auto mt-16 text-center">
@@ -492,7 +567,7 @@ export default function MobileApp() {
           <p className="text-gray-700 font-semibold mt-3">{loadError}</p>
           <button onClick={load} className="mt-4 px-4 py-2 rounded-xl bg-[#04A9FF] text-white text-sm font-semibold">Try again</button>
         </div>
-      ) : !config ? (
+      ) : !config || !part ? (
         <div className="grid xl:grid-cols-[1fr_340px] gap-6">
           <div className="space-y-4">{[...Array(4)].map((_, i) => <div key={i} className="h-48 bg-white rounded-2xl border border-gray-100 animate-pulse" />)}</div>
           <div className="hidden xl:block h-[620px] bg-white rounded-[44px] animate-pulse" />
@@ -501,14 +576,21 @@ export default function MobileApp() {
         <>
           <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] lg:top-16 z-20 -mx-3.5 sm:-mx-5 lg:-mx-8 px-3.5 sm:px-5 lg:px-8 py-3 mb-5 bg-gray-50/90 backdrop-blur border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-gray-900 text-lg font-bold flex items-center gap-2"><FiSmartphone size={18} /> Mobile App</h2>
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400"><FiSmartphone size={12} /> Mobile app</p>
+              <h2 className="text-gray-900 text-lg font-bold">{title}</h2>
               <p className="text-gray-500 text-xs">
                 Changes reach customers the next time they open the app (within about a minute).
                 {updatedAt && <> Last saved {new Date(updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.</>}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              {dirty && <span className="text-xs font-semibold text-amber-600">Unsaved changes</span>}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {dirty && (
+                <span className="text-xs font-semibold text-amber-600">
+                  {otherChanged.length === 0 ? "Unsaved changes"
+                    : changedParts.includes(part) ? <>Unsaved changes here and in <PartLinks parts={otherChanged} /></>
+                    : <>Unsaved changes in <PartLinks parts={otherChanged} /></>}
+                </span>
+              )}
               <button disabled={!dirty || saving} onClick={() => { setConfig(JSON.parse(saved)); setErrors({}); }}
                 className="px-3.5 py-2 rounded-xl text-sm font-semibold text-gray-600 hover:bg-white border border-transparent hover:border-gray-200 disabled:opacity-40">
                 Discard
@@ -520,10 +602,17 @@ export default function MobileApp() {
             </div>
           </div>
 
-          <div className="grid xl:grid-cols-[1fr_340px] gap-6 items-start">
+          {otherErrors.length > 0 && (
+            <p role="alert" className="mb-5 flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              <FiAlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+              <span>Nothing was saved. Please fix the marked fields in <PartLinks parts={otherErrors} />, then save again.</span>
+            </p>
+          )}
+
+          <div className={part.preview ? "grid xl:grid-cols-[1fr_340px] gap-6 items-start" : "max-w-3xl"}>
             <div className="space-y-5 min-w-0">
-              {/* Theme */}
-              <Card icon={FiDroplet} title="Theme" description="The app's colours. Festival themes switch on and off from Design → Website theme, just like the website.">
+              {part.id === "colours" && (
+              <Card icon={FiDroplet} title="Colours" description="The app's colours. Festival themes switch on and off from Design → Website theme, just like the website.">
                 <div className={`rounded-xl p-4 ${festival ? "bg-emerald-50" : "bg-gray-50"}`}>
                   {festival ? (
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -562,8 +651,9 @@ export default function MobileApp() {
                   </button>
                 )}
               </Card>
+              )}
 
-              {/* Announcement */}
+              {part.id === "announcement" && (
               <Card icon={FiBell} title="Announcement bar" description="A short message at the top of the Home screen, e.g. an offer or a holiday.">
                 <Toggle checked={config.announcement.enabled} onChange={(v) => set("announcement.enabled", v)} label="Show the announcement" />
                 <Field label="Message" error={errors["announcement.text"]} count={config.announcement.text.length} max={140}>
@@ -601,8 +691,9 @@ export default function MobileApp() {
                   </Field>
                 )}
               </Card>
+              )}
 
-              {/* Home */}
+              {part.id === "home" && (
               <Card icon={FiHome} title="Home screen" description="The big card at the top and the sections below it.">
                 <div className="grid sm:grid-cols-2 gap-4">
                   <Field label="Small label above the title" hint="Leave empty to hide it." error={errors["hero.badge"]} count={config.hero.badge.length} max={40}>
@@ -646,8 +737,9 @@ export default function MobileApp() {
                   </ul>
                 </div>
               </Card>
+              )}
 
-              {/* Booking */}
+              {part.id === "booking" && (
               <Card icon={FiCalendar} title="Booking" description="How customers book a visit in the app. Bookings arrive in Appointments.">
                 <Toggle checked={config.booking.enabled} onChange={(v) => set("booking.enabled", v)}
                   label="Accept bookings in the app"
@@ -689,9 +781,20 @@ export default function MobileApp() {
                     <textarea rows={2} value={config.booking.delay_note || ""} onChange={(e) => set("booking.delay_note", e.target.value)} className={inputCls(errors["booking.delay_note"])} />
                   </Field>
                 )}
+                <Toggle checked={config.booking.email_notifications} onChange={(v) => set("booking.email_notifications", v)}
+                  label="Email the team about new bookings"
+                  hint="Sent to the admin email address set on the server, the same one that gets new orders." />
+                <p className="text-xs text-gray-500">
+                  Holidays and other days with no bookings: <Link href="/mobile-app/closed-days" className="font-semibold text-[#0070CC] hover:underline">Closed days</Link>.
+                  Prices of paid services: <Link href="/mobile-app/services" className="font-semibold text-[#0070CC] hover:underline">Services &amp; prices</Link>.
+                </p>
+              </Card>
+              )}
+
+              {part.id === "closed-days" && (
+              <Card icon={LuCalendarX} title="Closed days" description="Days customers can't pick in the app at any branch, e.g. holidays. For one branch only, or to hold back some hours, use Appointments → Manage a day.">
                 <div>
-                  <p className="text-xs font-semibold text-gray-600">Closed days</p>
-                  <p className="text-xs text-gray-400">Customers can't pick these days, e.g. holidays.</p>
+                  <p className="text-xs font-semibold text-gray-600">Add a closed day</p>
                   <div className="flex flex-wrap items-center gap-2 mt-2">
                     <input type="date" value={closedInput} min={todayInIndia()} onChange={(e) => setClosedInput(e.target.value)}
                       className="rounded-xl border border-gray-200 px-3 py-2 text-sm" />
@@ -712,23 +815,29 @@ export default function MobileApp() {
                       ))}
                     </div>
                   )}
+                  {config.booking.closed_dates.length === 0 && <p className="text-xs text-gray-400 mt-3">No closed days. Customers can pick any day.</p>}
                   {errors["booking.closed_dates"] && <p className="text-xs text-rose-600 mt-1">{errors["booking.closed_dates"]}</p>}
                 </div>
-                <Toggle checked={config.booking.email_notifications} onChange={(v) => set("booking.email_notifications", v)}
-                  label="Email the team about new bookings"
-                  hint="Sent to the admin email address set on the server, the same one that gets new orders." />
               </Card>
+              )}
 
-              {/* Paid services */}
-              {Array.isArray(config.booking.services) && payments?.ready && (
-                <Card icon={FiCreditCard} title="Services and prices" description="What customers can book in the app: servicing, with any add-ons they choose. It is paid online before the booking is made.">
-                  <PaidServices services={config.booking.services} addons={Array.isArray(config.booking.addons) ? config.booking.addons : []} errors={errors} payments={payments}
-                    onServices={(v) => set("booking.services", v)} onAddons={(v) => set("booking.addons", v)} />
+              {part.id === "services" && (
+                <Card icon={FiCreditCard} title="Services & prices" description="What customers can book in the app: servicing, with any add-ons they choose. It is paid online before the booking is made.">
+                  {Array.isArray(config.booking.services) && payments?.ready ? (
+                    <PaidServices services={config.booking.services} addons={Array.isArray(config.booking.addons) ? config.booking.addons : []} gst={config.booking.gst_percent}
+                      errors={errors} payments={payments}
+                      onServices={(v) => set("booking.services", v)} onAddons={(v) => set("booking.addons", v)} onGst={(v) => set("booking.gst_percent", v)} />
+                  ) : (
+                    <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                      <FiInfo size={15} className="mt-0.5 flex-shrink-0" />
+                      <span>Paid services need the 2026-12-21 database update on the server first. Until then, the app offers only the free consultation.</span>
+                    </p>
+                  )}
                 </Card>
               )}
 
-              {/* Contact */}
-              <Card icon={FiPhone} title="Contact" description="Used by the app's Call and WhatsApp buttons (branch numbers stay as they are).">
+              {part.id === "contact" && (
+              <Card icon={FiPhone} title="Call & WhatsApp" description="Used by the app's Call and WhatsApp buttons (branch numbers stay as they are).">
                 <div className="grid sm:grid-cols-2 gap-4">
                   <Field label="Phone" error={errors["contact.phone"]}>
                     <input value={config.contact.phone} onChange={(e) => set("contact.phone", e.target.value)} className={inputCls(errors["contact.phone"])} />
@@ -743,9 +852,11 @@ export default function MobileApp() {
                     hint="Customers who are signed in can ask for a call. They appear in Leads as “Call me” until you have called them and added a note." />
                 )}
               </Card>
+              )}
             </div>
 
-            {/* Preview */}
+            {/* Preview: for the parts that change the Home screen. */}
+            {part.preview && (
             <aside className="xl:sticky xl:top-36">
               <div className="flex items-center justify-between mb-3">
                 <p className="text-sm font-bold text-gray-800">Preview</p>
@@ -761,6 +872,7 @@ export default function MobileApp() {
                 {colors.source === "festival" ? `Showing the “${festival.name}” festival theme.` : "Showing your app colours."} A sketch of the Home screen.
               </p>
             </aside>
+            )}
           </div>
         </>
       )}

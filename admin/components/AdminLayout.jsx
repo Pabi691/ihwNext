@@ -81,7 +81,12 @@ function NoAccess({ roleLabel }) {
  */
 export default function AdminLayout({ children, title = "Dashboard", onRefresh, refreshing = false, modern = false }) {
   const router = useRouter();
-  const pathname = router.pathname;
+  // On a page that serves several addresses (e.g. /mobile-app/[[...part]], one
+  // menu item per part) the menu needs the real address. Until the router
+  // knows it, the pattern is used, as before.
+  const pathname = router.pathname.includes("[") && router.isReady
+    ? router.asPath.split(/[?#]/)[0]
+    : router.pathname;
   const {
     adminUser, role, roleLabel, logout, can, branchLocked, staffBranch,
     newLeadsCount, callMeCount, newAppointmentsCount, newEnquiriesCount,

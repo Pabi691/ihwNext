@@ -9,7 +9,8 @@ import {
   LuShoppingBag, LuPackage, LuClock, LuTruck, LuSend, LuCircleCheck, LuRotateCcw, LuIndianRupee,
   LuCreditCard, LuBox, LuPlus, LuChartColumn, LuLayers, LuTag, LuPalette, LuRuler, LuSettings,
   LuGlobe, LuFileText, LuBookOpen, LuStar, LuMapPin, LuCodeXml, LuSparkles, LuImage, LuSmartphone,
-  LuShield, LuActivity, LuBadgePercent, LuTicketPercent,
+  LuShield, LuActivity, LuBadgePercent, LuTicketPercent, LuDroplet, LuBell, LuHouse, LuCalendarCheck,
+  LuCalendarX, LuReceiptIndianRupee, LuPhone, LuKeyRound,
 } from "react-icons/lu";
 
 // Front desk also works at one branch only: the server sends that branch
@@ -115,7 +116,20 @@ export const SECTIONS = [
       { href: "/website-theme", label: "Website theme", icon: LuPalette, short: "Theme" },
       { href: "/transformations", label: "Transformations", icon: LuSparkles },
       { href: "/media", label: "Media library", icon: LuImage, areas: ["design", "seo", "products"], short: "Media" },
-      { href: "/mobile-app", label: "Mobile app", icon: LuSmartphone, short: "App" },
+    ],
+  },
+  {
+    // One page with a part per item (pages/mobile-app/[[...part]].jsx): it
+    // takes these labels, so an item added here needs a part there too.
+    id: "mobile-app", label: "Mobile app", icon: LuSmartphone, area: "design",
+    items: [
+      { href: "/mobile-app/colours", label: "Colours", icon: LuDroplet },
+      { href: "/mobile-app/announcement", label: "Announcement", icon: LuBell },
+      { href: "/mobile-app/home", label: "Home screen", icon: LuHouse },
+      { href: "/mobile-app/booking", label: "Booking", icon: LuCalendarCheck },
+      { href: "/mobile-app/closed-days", label: "Closed days", icon: LuCalendarX },
+      { href: "/mobile-app/services", label: "Services & prices", icon: LuReceiptIndianRupee },
+      { href: "/mobile-app/contact", label: "Call & WhatsApp", icon: LuPhone },
     ],
   },
   {
@@ -123,6 +137,8 @@ export const SECTIONS = [
     items: [
       { href: "/users", label: "Users & roles", icon: LuUsers, short: "Users" },
       { href: "/activity", label: "Activity log", icon: LuActivity, short: "Activity" },
+      // Razorpay Key Id and Key Secret for the website, the app and payment checks.
+      { href: "/payment-keys", label: "Payment keys", icon: LuKeyRound, short: "Keys" },
     ],
   },
 ];
@@ -151,6 +167,7 @@ const EXTRA_PAGES = [
   ["/orders/", ["orders", "finance"]],
   ["/products/", ["products"]],
   ["/blog-editor", ["seo"]],
+  ["/mobile-app", ["design"]], // the bare address, which opens the first part
 ];
 
 /**

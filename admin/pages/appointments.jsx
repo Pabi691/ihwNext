@@ -189,7 +189,7 @@ function TimeSelect({ appointment, day, value, onChange }) {
         })}
       </select>
       {data?.all_booked?.length > 0 && <span className="block text-xs text-rose-700 mt-1">This day is marked all booked (Manage a day).</span>}
-      {data && data.closed && <span className="block text-xs text-amber-700 mt-1">This day is marked closed in Mobile App settings.</span>}
+      {data && data.closed && <span className="block text-xs text-amber-700 mt-1">This day is marked closed in Mobile app → Closed days.</span>}
       {data && !data.enabled && <span className="block text-xs text-gray-400 mt-1">Time slots are off in the app right now.</span>}
     </>
   );
@@ -453,7 +453,7 @@ export default function Appointments() {
         <div>
           <h2 className="text-gray-900 text-xl font-bold">Appointments</h2>
           <p className="text-gray-500 text-sm mt-0.5 flex items-center gap-1.5">
-            <FiSmartphone size={13} /> Booked in the mobile app for a day and an hour. Set the hours and places per hour in Mobile App → Booking.
+            <FiSmartphone size={13} /> Booked in the mobile app for a day and an hour. Set the hours and places per hour in Mobile app → Booking.
           </p>
           {branchLocked && staffBranch && (
             <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useAdmin } from "@/components/AdminContext";
 import { useAuthGuard } from "@/components/useAuthGuard";
 import AdminLayout from "@/components/AdminLayout";
-import { FiTag, FiSliders, FiZap, FiCode, FiImage, FiSmartphone, FiChevronRight } from "react-icons/fi";
+import { FiTag, FiSliders, FiZap, FiCode, FiImage, FiSmartphone, FiChevronRight, FiKey } from "react-icons/fi";
 
 // Settings used to be one long page. Each part now lives with the team that
 // owns it; this index keeps old bookmarks working.
@@ -12,8 +12,9 @@ const PARTS = [
   { href: "/shop-display", area: "products", section: "Products", label: "Shop settings", icon: FiSliders, text: "Minimum order value, and hiding out-of-stock products." },
   { href: "/website-theme", area: "design", section: "Design", label: "Website theme", icon: FiZap, text: "Festival theme, theme library and Christmas effects." },
   { href: "/transformations", area: "design", section: "Design", label: "Transformations", icon: FiImage, text: "Before-and-after photos on the website." },
-  { href: "/mobile-app", area: "design", section: "Design", label: "Mobile app", icon: FiSmartphone, text: "App colours, home screen, booking rules and contacts." },
+  { href: "/mobile-app/colours", area: "design", section: "Mobile app", label: "Mobile app", icon: FiSmartphone, text: "Colours, announcement, home screen, booking, closed days, prices, and call and WhatsApp numbers." },
   { href: "/tracking-code", area: "seo", section: "SEO & Content", label: "Tracking code", icon: FiCode, text: "Tag Manager, Analytics, Ads and Pixel on every page." },
+  { href: "/payment-keys", area: "users", section: "Administration", label: "Payment keys", icon: FiKey, text: "Razorpay Key Id and Key Secret for the website, the app and payment checks." },
 ];
 
 export default function Settings() {

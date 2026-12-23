@@ -206,7 +206,7 @@ export function DayManager({ api, initialBranch, branchLocked, onClose, onToast,
 
           {day && (
             <>
-              {day.closed && <p className="rounded-xl bg-gray-100 px-4 py-3 text-sm text-gray-600">This day is closed in Mobile App → Booking, so customers can't pick it at all.</p>}
+              {day.closed && <p className="rounded-xl bg-gray-100 px-4 py-3 text-sm text-gray-600">This day is closed in Mobile app → Closed days, so customers can't pick it at all.</p>}
 
               {full.length > 0 ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4">
@@ -243,7 +243,7 @@ export function DayManager({ api, initialBranch, branchLocked, onClose, onToast,
                   ))}
                 </ul>
               ) : (
-                <p className="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">Time slots are off in Mobile App → Booking, so there are no hours to manage. You can still mark the day all booked.</p>
+                <p className="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">Time slots are off in Mobile app → Booking, so there are no hours to manage. You can still mark the day all booked.</p>
               )}
 
               {others.length > 0 && (
@@ -268,7 +268,7 @@ export function DayManager({ api, initialBranch, branchLocked, onClose, onToast,
 }
 
 // ---- paid online, and refunds ----------------------------------------------------
-// Customers pay some services when they book (prices: CRM → Mobile App). Staff
+// Customers pay some services when they book (prices: CRM → Mobile app → Services & prices). Staff
 // never type amounts: a cancelled booking gives back what the refund rules say,
 // or everything when the branch can't take the customer.
 
